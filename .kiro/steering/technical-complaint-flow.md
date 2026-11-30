@@ -9,8 +9,8 @@ description: PREPROD-da Technical Complaint (Trouble Ticket / Texniki Şikayət)
 Xam addımlar: `artifacts/recipes/TT_TECH_FIN_E2E_ADMIN.json` (`recipe_show`). Aşağıdakı qısa yol daha sürətlidir.
 
 ## Fayllar
-- Sənəd: `C:\Users\sgaziyev\Downloads\Technical Complaint.docx` (bölmələr: 2.1.2 CRM request, 3.1.2.1.2 Selection of subscriber, 3.1.2.2.4 Verify financial issue, 3.1.2.2.9 Verify technical issue).
-- Excel: `C:\Users\sgaziyev\Desktop\Test cases Aztelekom\UAT_Technical_Complaint_v4.xlsx` (UAT_Cases: A Summary, B Steps, C Expected, D Status, E Comment). Sətirləri **başlığa görə** tap (silinmələr nömrələri dəyişib). `.bak` saxlama.
+- Sənəd: `Technical Complaint.docx` (istifadəçinin yerli nüsxəsi; yolu bilmirsənsə istifadəçidən soruş). Bölmələr: 2.1.2 CRM request, 3.1.2.1.2 Selection of subscriber, 3.1.2.2.4 Verify financial issue, 3.1.2.2.9 Verify technical issue.
+- Excel: `UAT_Technical_Complaint_v4.xlsx` (istifadəçinin yerli nüsxəsi; yolu soruş). UAT_Cases: A Summary, B Steps, C Expected, D Status, E Comment. Sətirləri **başlığa görə** tap (silinmələr nömrələri dəyişib). `.bak` saxlama.
 - Test müştəri: MƏMMƏDLİ DÜRDANƏ, Customer ID 20260200001134, Contact 502471291.
 - İstifadə olunmuş abonentlər (açıq ticket var, "same data" xətası verə bilər): 2379, 2610, 2902, 2930. Boş qalanlar: 2954, 2962 və s.
 
