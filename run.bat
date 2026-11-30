@@ -52,6 +52,9 @@ if not exist ".git" set "UPD=0"
           copy /y requirements-desktop.txt ".venv\reqd.snapshot" >nul
         )
       )
+      rem New servers added to the repo are registered in mcp.json automatically (no setup.bat re-run).
+      rem register_mcp.py only writes when something is missing and keeps a backup.
+      "%PY%" scripts\register_mcp.py <nul >>".update.log" 2>&1
       rmdir ".update.lock" 2>nul
     ) else (
       for /l %%i in (1,1,120) do if exist ".update.lock" ping -n 2 127.0.0.1 >nul

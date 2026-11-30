@@ -101,6 +101,9 @@ time Kiro starts the servers, `run.bat` runs `git pull --ff-only`, reinstalls pa
 `requirements*.txt` changed, and then starts the server. So after a push to `main`, each user gets the
 new code the next time Kiro is restarted - nothing to run by hand.
 
+- After the pull, `run.bat` also runs `scripts\register_mcp.py`, so servers added to the repo (for example
+  `teams`, `outlook`) appear in `mcp.json` without re-running `setup.bat` (existing entries keep their
+  settings; a backup is written before any change). Kiro shows them after its next restart.
 - If the pull fails (no VPN, local changes) the server still starts with the current version.
 - Details are logged to `.update.log` (git-ignored).
 - To pin a machine to its current version, create an empty file named `.no-autoupdate` in the repo folder.
