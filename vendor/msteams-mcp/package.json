@@ -1,0 +1,8 @@
+{
+  "name": "aztelekom-msteams-mcp",
+  "private": true,
+  "description": "Pinned msteams-mcp for the teams MCP server. Local patches in patches/ are applied by scripts/setup_teams.py.",
+  "dependencies": {
+    "msteams-mcp": "0.32.1"
+  }
+}

@@ -1,6 +1,6 @@
 @echo off
 rem ============================================================
-rem  MCP launcher. Kiro / Claude desktop call: run.bat portal ^| tfs ^| desktop ^| testrail
+rem  MCP launcher. Kiro / Claude desktop call: run.bat portal ^| tfs ^| desktop ^| testrail ^| outlook ^| teams
 rem  1) git pull   2) pip install if requirements changed   3) start server
 rem  stdout is the MCP protocol: nothing may be printed here (logs go to .update.log).
 rem  To disable auto-update create an empty file named .no-autoupdate in this folder.
@@ -18,13 +18,17 @@ if /i "%SRV%"=="portal"  set "SCRIPT=src\portal_mcp_server.py"
 if /i "%SRV%"=="tfs"     set "SCRIPT=src\tfs_mcp_server.py"
 if /i "%SRV%"=="desktop" set "SCRIPT=src\desktop_mcp_server.py"
 if /i "%SRV%"=="testrail" set "SCRIPT=src\testrail_mcp_server.py"
+if /i "%SRV%"=="outlook" set "SCRIPT=src\outlook_mcp_server.py"
+rem teams = Node.js server (msteams-mcp + local patches), see vendor\msteams-mcp\README.md
+if /i "%SRV%"=="teams"   set "SCRIPT=teams"
+if not defined TEAMS_BROWSER set "TEAMS_BROWSER=msedge"
 set "UPD=1"
 if exist ".no-autoupdate" set "UPD=0"
 if not exist ".git" set "UPD=0"
 
 (
   if not defined SCRIPT (
-    echo usage: run.bat portal^|tfs^|desktop^|testrail 1>&2
+    echo usage: run.bat portal^|tfs^|desktop^|testrail^|outlook^|teams 1>&2
     exit /b 2
   )
   if not exist "%PY%" (
@@ -53,6 +57,11 @@ if not exist ".git" set "UPD=0"
       for /l %%i in (1,1,120) do if exist ".update.lock" ping -n 2 127.0.0.1 >nul
       if exist ".update.lock" rmdir ".update.lock" 2>nul
     )
+  )
+  if /i "!SCRIPT!"=="teams" (
+    "%PY%" scripts\setup_teams.py <nul >>".update.log" 2>&1
+    node "vendor\msteams-mcp\node_modules\msteams-mcp\dist\index.js"
+    exit /b !errorlevel!
   )
   "%PY%" "%SCRIPT%"
   exit /b !errorlevel!

@@ -109,7 +109,7 @@ ENVS = {
 PROD_HOST = "azt-bss.aztelekom.az"
 # prod_mode: "readonly" (yalnız baxış/naviqasiya), "verify" (baxış + Accept + forma oxuma,
 # amma data dəyişən düymələr bloklu). set_prod_mode ilə dəyişilir.
-_env = {"name": "PREPROD", "prod_mode": "full"}
+_env = {"name": "PREPROD", "prod_mode": "verify"}
 
 # PROD-da YALNIZ OXUMA: bu adlara klik etmək olar (sorğu/proses nömrəsi, menyu, axtarış, baxış düymələri).
 PROD_CLICK_OK = re.compile(

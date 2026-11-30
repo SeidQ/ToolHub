@@ -1,7 +1,7 @@
 """MCP serverlərini run.bat vasitəsilə Kiro (və varsa Claude desktop) konfiqurasiyasına yazır.
 
 - Kiro: %USERPROFILE%\\.kiro\\settings\\mcp.json (yoxdursa yaradılır). Server adları: tfs, portal-ui,
-  testrail, sv-desktop.
+  testrail, sv-desktop, outlook, teams.
 - Claude desktop: yalnız config faylı artıq mövcuddursa yenilənir (yaradılmır).
 - Mövcud başqa serverlərə toxunmur; eyni adlı girişdə yalnız command/args dəyişir, istifadəçinin
   autoApprove/timeout kimi sahələri qalır. Dəyişiklikdən əvvəl backup götürür.
@@ -18,8 +18,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RUN = os.path.join(ROOT, "run.bat")
 
 # run.bat arqumenti -> Kiro server adı / Claude server adı
-KIRO_SERVERS = {"tfs": "tfs", "portal": "portal-ui", "testrail": "testrail", "desktop": "sv-desktop"}
-CLAUDE_SERVERS = {"tfs": "tfs-defects", "portal": "portal-ui", "testrail": "testrail", "desktop": "sv-desktop"}
+KIRO_SERVERS = {"tfs": "tfs", "portal": "portal-ui", "testrail": "testrail", "desktop": "sv-desktop",
+                "outlook": "outlook", "teams": "teams"}
+CLAUDE_SERVERS = {"tfs": "tfs-defects", "portal": "portal-ui", "testrail": "testrail", "desktop": "sv-desktop",
+                  "outlook": "outlook", "teams": "teams"}
 # Yeni Kiro girişləri üçün default sahələr (mövcud girişdə dəyişdirilmir)
 KIRO_DEFAULTS = {"timeout": 120000}
 

@@ -14,6 +14,8 @@ screenshots.
 | `portal-ui` | Web portal UI automation (Playwright) against the Aztelekom BSS ContactCenter portal, including API test suites. | `src\portal_mcp_server.py` |
 | `sv-desktop` | SunVizion desktop (WPF) automation via Windows UI Automation. | `src\desktop_mcp_server.py` |
 | `testrail` | TestRail test cases: list, read, create and update (write tools are dry-run by default). | `src\testrail_mcp_server.py` |
+| `outlook` | Send e-mail from your own mailbox through classic Outlook (`send_email`, dry-run by default). | `src\outlook_mcp_server.py` |
+| `teams` | Microsoft Teams with your own Teams login: chats, search, meetings, meeting transcripts (for MoM), and calendar writes (create / update / cancel meetings, accept / decline, personal entries; dry-run by default). Node.js, based on [msteams-mcp](https://github.com/m0nkmaster/msteams-mcp) 0.32.1 with local patches. | `vendor\msteams-mcp\` (see its README) |
 
 ## Supporting tooling
 
@@ -62,6 +64,8 @@ environment variables.
 
 Requirements: Windows, [Git](https://git-scm.com), Python 3.11+ (on PATH), Kiro, access to the
 Aztelekom network/VPN. For `sv-desktop` the SunVizion desktop client must also be installed.
+For `teams`: [Node.js](https://nodejs.org) 20+ LTS (on PATH). For `outlook`: classic Outlook
+(Office 16) signed in to your mailbox; it can run alongside the new Outlook.
 
 ```powershell
 git clone https://github.com/SeidQ/mcp-for-aztelekom.git
@@ -70,11 +74,18 @@ setup.bat
 ```
 
 1. `setup.bat` (run once) creates `.venv`, installs the packages and Playwright Chromium, creates
-   `src\secrets.env` from `src\secrets.env.example`, and registers the four servers (`tfs`,
-   `portal-ui`, `testrail`, `sv-desktop`) in `%USERPROFILE%\.kiro\settings\mcp.json`.
+   `src\secrets.env` from `src\secrets.env.example`, installs the `teams` server (`npm ci` +
+   patches), and registers the servers (`tfs`, `portal-ui`, `testrail`, `sv-desktop`, `outlook`,
+   `teams`) in `%USERPROFILE%\.kiro\settings\mcp.json`.
 2. Fill in your credentials in `src\secrets.env` (`PORTAL_*`, `TFS_*`, `TESTRAIL_*`) and save.
 3. In Kiro open this folder (File > Open Folder), so the rules in `.kiro\steering\` load, then restart
    Kiro or reconnect the servers in the MCP panel.
+4. `teams`: ask the assistant to run `teams_login` once. It signs in silently with your Windows
+   account (SSO) or opens Edge for the normal Microsoft sign-in. The session is stored encrypted in
+   `%APPDATA%\teams-mcp-server\` (per user, never in the repo).
+
+`teams` and `outlook` act as you, with your own permissions. All tools that send, create, change or
+cancel something default to dry-run: the assistant shows a preview first and needs your OK.
 
 Existing entries in `mcp.json` keep their own settings (`autoApprove`, `timeout`); only `command` and
 `args` are pointed at `run.bat`. New entries get `timeout` 120000 and no `autoApprove`, so Kiro asks
@@ -83,7 +94,9 @@ is updated too.
 
 ### Automatic updates
 
-The Kiro config does not start Python directly; it starts `run.bat portal|tfs|desktop|testrail`. Every
+The Kiro config does not start Python directly; it starts `run.bat portal|tfs|desktop|testrail|outlook|teams`
+(for `teams`, `run.bat` also re-applies `vendor\msteams-mcp\patches\` and runs `npm ci` when
+`package-lock.json` changed). Every
 time Kiro starts the servers, `run.bat` runs `git pull --ff-only`, reinstalls packages only if
 `requirements*.txt` changed, and then starts the server. So after a push to `main`, each user gets the
 new code the next time Kiro is restarted - nothing to run by hand.
