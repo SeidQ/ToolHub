@@ -326,6 +326,9 @@ def _still_exists(item_id):
 
 
 # ------------------------------------------------------------ HTML builders
+_HTML_TAG_RE = re.compile(r"</?(b|br|div|p|span|img|ol|ul|li|i|u|a|table|tr|td|strong|em)\b[^>]*>", re.I)
+
+
 def _html_text(text):
     return html.escape(text or "").replace("\n", "<br>")
 
@@ -343,7 +346,8 @@ def _text_value(item_id, field, text, mode):
     mode = (mode or "replace").lower()
     if mode not in ("replace", "append"):
         raise ValueError("mode must be 'replace' or 'append'")
-    new_html = _html_text(text)
+    # Already HTML (<b>, <br>, <div>, <img ...>) -> keep as is; otherwise plain text is escaped.
+    new_html = text if _HTML_TAG_RE.search(text or "") else _html_text(text)
     if mode == "append":
         cur = _call("GET", f"wit/workitems/{item_id}", params={"fields": field})
         old = (cur.get("fields", {}).get(field) or "").strip()

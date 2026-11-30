@@ -49,18 +49,25 @@ def _load_secrets():
 
 _load_secrets()
 
-EXE = os.getenv(
-    "SV_DESKTOP_EXE",
-    r"C:\Program Files (x86)\Suntech\20_0\SpatialServices\SpatialServices.Application"
-    r"\SpatialServices.AdministratorApp.exe",
-)
+def _exe_path(env_key, rel):
+    """env (secrets.env) > istifadəçi surəti (%USERPROFILE%\\Suntech\\20_0) > Program Files.
+    İstifadəçi surəti admin hüququ olmadan quraşdırma xarab olanda istifadə olunur."""
+    val = os.getenv(env_key)
+    if val:
+        return val
+    user_copy = os.path.join(os.path.expanduser("~"), "Suntech", "20_0", rel)
+    if os.path.exists(user_copy):
+        return user_copy
+    return os.path.join(r"C:\Program Files (x86)\Suntech\20_0", rel)
+
+
+EXE = _exe_path("SV_DESKTOP_EXE",
+                r"SpatialServices\SpatialServices.Application\SpatialServices.AdministratorApp.exe")
 # Proqramlar: desk_start(app=...) ilə seçilir, sonrakı desk_* tool-lar həmin proqramla işləyir.
 APPS = {
     "spa": EXE,
-    "pri": os.getenv(
-        "SV_PRI_EXE",
-        r"C:\Program Files (x86)\Suntech\20_0\ResourceInventory\ResourceInventory.Application"
-        r"\RI.PhysicalResourcesApp.exe"),
+    "pri": _exe_path("SV_PRI_EXE",
+                     r"ResourceInventory\ResourceInventory.Application\RI.PhysicalResourcesApp.exe"),
 }
 USER = os.getenv("SV_DESKTOP_USER") or os.getenv("PORTAL_USER", "")
 PASS = os.getenv("SV_DESKTOP_PASS") or os.getenv("PORTAL_PASS", "")

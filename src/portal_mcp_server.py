@@ -106,6 +106,8 @@ ENVS = {
     "PROD": {"crm": os.getenv("PROD_PORTAL_URL", "https://azt-bss.aztelekom.az/20_0/BSS.ContactCenter/LoginForm.aspx"),
              "sv": os.getenv("PROD_SUNVIZION_URL", "https://azt-bss.aztelekom.az/20_0/Portal")},
 }
+ENVS["STG"] = {"crm": os.getenv("STG_PORTAL_URL", "https://azt-stg-webportal.aztelekom.az/20_0/BSS.ContactCenter/LoginForm.aspx"),
+               "sv": os.getenv("STG_SUNVIZION_URL", "https://azt-stg-webportal.aztelekom.az/20_0/Portal")}
 PROD_HOST = "azt-bss.aztelekom.az"
 # prod_mode: "readonly" (yalnız baxış/naviqasiya), "verify" (baxış + Accept + forma oxuma,
 # amma data dəyişən düymələr bloklu). set_prod_mode ilə dəyişilir.
@@ -702,7 +704,7 @@ def _commit(box):
 def open_portal(profile: str = "", env: str = "") -> str:
     """Brauzeri açır, login olur və `profile` adlı profili seçir (məs. 'CRM').
     Profil case-ə görə dəyişir. PORTAL_USER/PORTAL_PASS verilməyibsə login əl ilə edilir.
-    env: PREPROD (default) və ya PROD. PROD-da alətlər YALNIZ OXUYUR: fill/select/upload/Save/Finish və s.
+    env: PREPROD (default), STG və ya PROD. PROD-da alətlər YALNIZ OXUYUR: fill/select/upload/Save/Finish və s.
     bloklanır, klik yalnız sorğu nömrəsi, menyu və baxış düymələrinə icazəlidir."""
     envmsg = _set_env(env)
     if _s["browser"] and any(p.url.startswith(PORTAL_URL.rsplit("/", 1)[0]) for p in _s["ctx"].pages):
@@ -1534,7 +1536,7 @@ def open_sunvizion(page_name: str = "start", path: str = "", new_tab: bool = Fal
       service_templates, resources, numbers, work_orders, workforce_map, configuration.
     path: page_name əvəzinə istənilən yol, məs. '/app/wfl/processes/process-tasks/70000/870927'.
     new_tab=False: açıq SunVizion tabı varsa onu istifadə edir.
-    env: PREPROD (default: cari mühit) və ya PROD (yalnız oxuma)."""
+    env: PREPROD (default: cari mühit), STG və ya PROD (yalnız oxuma)."""
     if env:
         _set_env(env)
     _start_browser()
@@ -1782,7 +1784,9 @@ from urllib.parse import urljoin, urlparse
 
 API_DIR = os.getenv("PORTAL_API_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "api_tests")
 API_ALLOWED_HOSTS = {h.strip().lower() for h in os.getenv(
-    "API_ALLOWED_HOSTS", "ppwebportal.aztelekom.az,ppappwfl.aztelekom.az").split(",") if h.strip()}
+    "API_ALLOWED_HOSTS", "ppwebportal.aztelekom.az,ppappwfl.aztelekom.az,ppappri.aztelekom.az,"
+    "ppappsi.aztelekom.az,ppappbss.aztelekom.az,ppwebselfcare.aztelekom.az,"
+    "middleware.test.aztelekom.az").split(",") if h.strip()}
 # Nisbi path-lər (/20_0/...) Portal host-una gedir; workflow API-ləri üçün tam URL (https://ppappwfl...) verin
 API_BASE = "https://" + os.getenv("API_BASE_HOST", "ppwebportal.aztelekom.az")
 # Vəziyyəti dəyişən metod/endpoint adları: yalnız confirm=True ilə göndərilir (PREPROD-da da)
@@ -2218,6 +2222,164 @@ def api_run_tests(file: str, only: str = "", out_name: str = "") -> str:
                      + (f" | {r['details']}" if r["details"] else ""))
     return (f"Pass {cnt['Pass']}, Fail {cnt['Fail']}, Error {cnt['Error']}, Skipped {cnt['Skipped']}\n"
             + "\n".join(lines) + f"\nNəticə: {outp}")
+
+
+# ---------------------------------------------------------------- API bug axtarışı (scan / fuzz)
+_LEAK = re.compile(r"stack ?trace|\"trace\"\s*:|Traceback \(most recent|\bat System\.|\bat [A-Z][\w.]+\(|"
+                   r"NullReferenceException|SqlException|ORA-\d{5}|Exception\b|vendor/laravel|\.cs:line \d+",
+                   re.I)
+_SOFT_ERR_KEYS = ("error", "errors", "errorMessage", "exception", "faultstring")
+
+
+def _problems(status: int, ms: int, ctype: str, text: str, min_ms: int) -> list:
+    """Cavabdakı problemlər: HTTP xətası, 200 içində gizli xəta, stack trace sızması, yavaşlıq."""
+    p = []
+    if status >= 500:
+        p.append(f"HTTP {status}")
+    elif status >= 400:
+        p.append(f"HTTP {status}")
+    if _LEAK.search(text or ""):
+        p.append("stack trace / exception detalı cavabda")
+    if status < 400:
+        try:
+            j = json.loads(text or "null")
+        except Exception:  # noqa: BLE001
+            j = None
+        if isinstance(j, dict):
+            for k in _SOFT_ERR_KEYS:
+                v = j.get(k)
+                if v not in (None, "", [], {}, False):
+                    p.append(f"HTTP {status}, amma '{k}' dolu: {str(v)[:120]}")
+                    break
+            for k in ("success", "isSuccess", "IsSuccess", "Success"):
+                if j.get(k) is False:
+                    p.append(f"HTTP {status}, amma {k}=false")
+        if "html" in (ctype or "").lower() and re.search(r"error|exception|server error", text or "", re.I):
+            p.append("HTML xəta səhifəsi")
+    if min_ms and ms > min_ms:
+        p.append(f"yavaş: {ms} ms > {min_ms} ms")
+    return p
+
+
+def _write_csv(name: str, rows: list, fields: list) -> str:
+    outp = os.path.join(_api_dir(), f"{name}_{time.strftime('%Y%m%d_%H%M%S')}.csv")
+    with open(outp, "w", newline="", encoding="utf-8-sig") as fh:
+        w = csv.DictWriter(fh, fieldnames=fields, delimiter=";")
+        w.writeheader()
+        for r in rows:
+            w.writerow({k: r.get(k, "") for k in fields})
+    return outp
+
+
+@mcp.tool()
+@pw
+def api_scan(min_ms: int = 3000, text_filter: str = "", max_items: int = 80) -> str:
+    """Qeydə alınmış (api_capture) sorğuları bug-a görə yoxlayır (YALNIZ PREPROD):
+    HTTP 4xx/5xx, 200 cavabın içində error/exception/success=false, stack trace sızması, HTML xəta səhifəsi,
+    min_ms-dən yavaş cavab. Nəticə cədvəl + API_DIR/api_scan_<vaxt>.csv (№ api_log index-i ilə eynidir)."""
+    _api_guard()
+    rows = []
+    for i, it in enumerate(_api["log"]):
+        if text_filter and text_filter.lower() not in it["url"].lower():
+            continue
+        resp = it["resp"]
+        try:
+            text = resp.text()
+        except Exception:  # noqa: BLE001
+            text = ""
+        ms = _ms(it["req"])
+        probs = _problems(it["status"], ms, resp.headers.get("content-type", ""), text, min_ms)
+        if probs:
+            rows.append({"index": i, "time": it["t"], "method": it["method"], "status": it["status"], "ms": ms,
+                         "url": it["url"], "problems": "; ".join(probs), "request": _short(it["post"], 600),
+                         "response": _short(_mask(text), 800)})
+    total = len(_api["log"])
+    if not rows:
+        return f"{total} sorğu yoxlandı, problem tapılmadı."
+    outp = _write_csv("api_scan", rows, ["index", "time", "method", "status", "ms", "url", "problems",
+                                         "request", "response"])
+    lines = [f"#{r['index']} | {r['method']} | {r['status']} | {r['ms']} ms | {urlparse(r['url']).path} | "
+             f"{r['problems']}" for r in rows[:max_items]]
+    return (f"{total} sorğudan {len(rows)}-də problem (detal: api_log(index=N)):\n" + "\n".join(lines)
+            + f"\nCSV: {outp}")
+
+
+def _variants(method: str, url: str, raw: str) -> list:
+    """Bir endpoint üçün təhlükəsiz neqativ variantlar (vəziyyəti dəyişmir: yalnız risky olmayan path-lər)."""
+    out = [("no_session", url, raw, True)]
+    pu = urlparse(url)
+    segs = pu.path.split("/")
+    for n, s in enumerate(segs):
+        if re.fullmatch(r"\d{2,}", s):
+            for bad, tag in (("999999999", "olmayan id"), ("-1", "mənfi id"), ("abc", "rəqəm olmayan id")):
+                p2 = "/".join(segs[:n] + [bad] + segs[n + 1:])
+                out.append((tag, pu._replace(path=p2).geturl(), raw, False))
+            break
+    if pu.query:
+        q2 = re.sub(r"=([^&]*)", lambda m: "='\"<x>", pu.query, count=1)
+        out.append(("xüsusi simvol (query)", pu._replace(query=q2).geturl(), raw, False))
+    if method != "GET" and raw:
+        out.append(("boş body", url, "{}" if raw.lstrip()[:1] == "{" else "", False))
+        try:
+            obj = json.loads(raw)
+            if isinstance(obj, dict):
+                k = next((k for k, v in obj.items() if isinstance(v, (str, int)) and str(k).lower()
+                          not in _TOKEN_KEYS), None)
+                if k:
+                    out.append((f"səhv tip ({k})", url, json.dumps({**obj, k: {"x": ["'\"<x>"]}},
+                                                                   ensure_ascii=False), False))
+        except Exception:  # noqa: BLE001
+            pass
+    return out
+
+
+@mcp.tool()
+@pw
+def api_fuzz(text_filter: str = "", max_endpoints: int = 30, min_ms: int = 5000) -> str:
+    """Qeydə alınmış endpoint-lərə neqativ sorğular göndərir (YALNIZ PREPROD, risky path-lər atlanır):
+    sessiyasız (avtorizasiya), olmayan/mənfi/rəqəm olmayan id, query-də xüsusi simvollar, boş body,
+    səhv tipli sahə. Bug sayılır: 5xx, stack trace sızması, sessiyasız 2xx (avtorizasiya yoxdur),
+    olmayan id-yə 2xx + boş olmayan data (yoxlanmalı). Nəticə: API_DIR/api_fuzz_<vaxt>.csv."""
+    _api_guard()
+    seen, eps = set(), []
+    for it in _api["log"]:
+        if text_filter and text_filter.lower() not in it["url"].lower():
+            continue
+        key = (it["method"], _norm_path(it["url"]))
+        if key in seen or _risky(key[1]):
+            continue
+        seen.add(key)
+        eps.append(it)
+    eps = eps[:max_endpoints]
+    if not eps:
+        return "Fuzz üçün endpoint yoxdur: əvvəl api_capture('start') edib UI-da səhifələri açın."
+    rows, t_end = [], time.time() + 45
+    for it in eps:
+        for tag, url, body, nos in _variants(it["method"], it["url"], _tokenize(it["raw"])):
+            if time.time() > t_end:
+                break
+            try:
+                st, ms, ct, text, _loc = _do_call(it["method"], url, body, None, nos, 15000, False)
+            except Exception as e:  # noqa: BLE001
+                rows.append({"method": it["method"], "variant": tag, "url": url, "status": "ERR", "ms": "",
+                             "verdict": "Error", "problems": str(e)[:200], "response": ""})
+                continue
+            probs = [p for p in _problems(st, ms, ct, text, min_ms) if not p.startswith("HTTP 4")]
+            if nos and st < 300 and "login" not in (text or "")[:2000].lower():
+                probs.append("sessiyasız sorğu 2xx qaytardı (avtorizasiya yoxlanmır?)")
+            verdict = "Bug?" if probs else "OK"
+            rows.append({"method": it["method"], "variant": tag, "url": url, "status": st, "ms": ms,
+                         "verdict": verdict, "problems": "; ".join(probs), "response": _short(_mask(text), 600)})
+        if time.time() > t_end:
+            break
+    outp = _write_csv("api_fuzz", rows, ["method", "variant", "url", "status", "ms", "verdict", "problems",
+                                         "response"])
+    bad = [r for r in rows if r["verdict"] != "OK"]
+    lines = [f"{r['verdict']} | {r['method']} | {r['status']} | {r['variant']} | {urlparse(r['url']).path} | "
+             f"{r['problems']}" for r in bad[:60]]
+    return (f"{len(eps)} endpoint, {len(rows)} sorğu; şübhəli: {len(bad)} "
+            f"(45 s limit; qalanlar üçün text_filter ilə təkrar):\n" + ("\n".join(lines) or "-")
+            + f"\nCSV: {outp}")
 
 
 # ======================================================================
@@ -2676,8 +2838,12 @@ def _m_api(action: str, capture_action: str = "start", url_filter: str = "", ind
            text_filter: str = "", max_items: int = 60, body_chars: int = 0, save_cases: str = "",
            method: str = "", url: str = "", body: str = "", headers: str = "", no_session: bool = False,
            confirm: bool = False, timeout_ms: int = 30000, file: str = "", only: str = "",
-           out_name: str = "") -> str:
+           out_name: str = "", min_ms: int = 0, max_endpoints: int = 30) -> str:
     a = (action or "").strip().lower()
+    if a == "scan":
+        return api_scan(min_ms or 3000, text_filter, max_items if max_items != 60 else 80)
+    if a == "fuzz":
+        return api_fuzz(text_filter, max_endpoints, min_ms or 5000)
     if a == "capture":
         return api_capture(capture_action, url_filter)
     if a == "log":
@@ -2688,15 +2854,15 @@ def _m_api(action: str, capture_action: str = "start", url_filter: str = "", ind
         return api_call(method, url, body, headers, no_session, confirm, timeout_ms, body_chars or 4000)
     if a == "run_tests":
         return api_run_tests(file, only, out_name)
-    return _bad_mode("api.action", action, ["capture", "log", "endpoints", "call", "run_tests"])
+    return _bad_mode("api.action", action, ["capture", "log", "endpoints", "call", "run_tests", "scan", "fuzz"])
 
 
 _m_api.__doc__ = _mk_doc(
     "Portal API. action: capture (capture_action, url_filter) | log (index, text_filter, max_items, body_chars) | "
     "endpoints (save_cases) | call (method, url, body, headers, no_session, confirm, timeout_ms) | "
-    "run_tests (file, only, out_name).",
+    "run_tests (file, only, out_name) | scan (min_ms, text_filter) | fuzz (text_filter, max_endpoints, min_ms).",
     {"capture": api_capture, "log": api_log, "endpoints": api_endpoints, "call": api_call,
-     "run_tests": api_run_tests})
+     "run_tests": api_run_tests, "scan": api_scan, "fuzz": api_fuzz})
 
 
 def _m_sv_grid(action: str, text: str = "", grid_index: int = 0, exact: bool = False, nth: int = 0,
@@ -2738,7 +2904,7 @@ _MERGED_AWAY = [
     "click", "click_text", "right_click", "click_search",
     "read_text", "inspect_page", "current_state", "check_layout",
     "recipe_start", "recipe_save", "recipe_list", "recipe_show", "recipe_run", "learn_report",
-    "api_capture", "api_log", "api_endpoints", "api_call", "api_run_tests",
+    "api_capture", "api_log", "api_endpoints", "api_call", "api_run_tests", "api_scan", "api_fuzz",
     "sv_grid_read", "sv_open_row", "sv_select_row",
     "upload_file", "list_file_inputs", "make_test_files",
 ]

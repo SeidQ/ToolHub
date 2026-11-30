@@ -169,10 +169,13 @@ def _case_payload(title, preconditions="", steps=None, expected="", type_="", pr
     if preconditions:
         payload["custom_preconds"] = preconditions
     sp = _steps_payload(steps)
+    # Template 1 (custom_steps_separated) has no case-level expected field: put it on the last step.
+    if expected and sp and not sp[-1]["expected"]:
+        sp[-1]["expected"] = expected.strip()
+    elif expected and not sp:
+        sp = [{"content": "", "expected": expected.strip()}]
     if sp:
         payload["custom_steps_separated"] = sp
-    if expected:
-        payload["custom_expected"] = expected
     return payload
 
 
@@ -341,10 +344,13 @@ def update_case(case_id: int, title: str = "", preconditions: str = "", steps: U
     if preconditions:
         payload["custom_preconds"] = preconditions
     sp = _steps_payload(steps)
+    if expected and not sp:
+        cur = _call("GET", f"get_case/{case_id}").get("custom_steps_separated") or []
+        sp = [{"content": s.get("content") or "", "expected": s.get("expected") or ""} for s in cur]
+    if expected and sp:
+        sp[-1]["expected"] = expected.strip()
     if sp:
         payload["custom_steps_separated"] = sp
-    if expected:
-        payload["custom_expected"] = expected
     if type:
         payload["type_id"] = _resolve("types", type)
     if priority:
@@ -357,6 +363,102 @@ def update_case(case_id: int, title: str = "", preconditions: str = "", steps: U
         return {"dry_run": True, "case_id": case_id, "payload": payload}
     c = _call("POST", f"update_case/{case_id}", payload)
     return {"updated": True, **_short_case(c)}
+
+
+# ---------------------------------------------------------------- test runs
+_STATUS_ALIASES = {"pass": "passed", "fail": "failed", "ok": "passed"}
+
+
+def _status_id(value) -> int:
+    if isinstance(value, int) or str(value).isdigit():
+        return int(value)
+    if "statuses" not in _cache:
+        _cache["statuses"] = {s["name"].lower(): s["id"] for s in _call("GET", "get_statuses")}
+        _cache["statuses"].update({s["label"].lower(): s["id"] for s in _call("GET", "get_statuses")})
+    v = str(value).strip().lower()
+    v = _STATUS_ALIASES.get(v, v)
+    if v in _cache["statuses"]:
+        return _cache["statuses"][v]
+    raise RuntimeError(f"Unknown status '{value}'. Allowed: {sorted(_cache['statuses'])}")
+
+
+def _section_and_children(project_id, section_id):
+    secs = _get_all(f"get_sections/{project_id}", "sections")
+    ids, changed = {section_id}, True
+    while changed:
+        changed = False
+        for s in secs:
+            if s.get("parent_id") in ids and s["id"] not in ids:
+                ids.add(s["id"])
+                changed = True
+    return ids
+
+
+@mcp.tool()
+def get_statuses() -> dict:
+    """Result statuses (name -> id), e.g. passed=1, blocked=2, untested=3, retest=4, failed=5."""
+    if "statuses" not in _cache:
+        _status_id("passed")
+    return _cache["statuses"]
+
+
+@mcp.tool()
+def list_runs(project: str = "", is_completed: bool = False, limit: int = 50) -> list:
+    """Test runs of a project (open runs by default): id, name, counts, url."""
+    pid = _project_id(project)
+    runs = _get_all(f"get_runs/{pid}&is_completed={1 if is_completed else 0}", "runs")[:limit]
+    return [{"id": r["id"], "name": r["name"], "suite_id": r.get("suite_id"), "passed": r.get("passed_count"),
+             "failed": r.get("failed_count"), "untested": r.get("untested_count"),
+             "url": r.get("url")} for r in runs]
+
+
+@mcp.tool()
+def add_run(name: str, section_id: int = 0, case_ids: Union[str, list, None] = None, project: str = "",
+            description: str = "", include_subsections: bool = True, dry_run: bool = True) -> dict:
+    """Create a test run. Cases come from section_id (with its subsections unless include_subsections=False)
+    and/or case_ids (list or '1,2,3'). With neither, the run includes all cases of the project suite."""
+    pid = _project_id(project)
+    ids = []
+    if isinstance(case_ids, str):
+        ids = [int(x) for x in re.split(r"[,\s]+", case_ids.strip()) if x]
+    elif case_ids:
+        ids = [int(x) for x in case_ids]
+    suite_id = None
+    if section_id:
+        sec = _call("GET", f"get_section/{section_id}")
+        suite_id = sec.get("suite_id")
+        sids = _section_and_children(pid, section_id) if include_subsections else {section_id}
+        for sid in sorted(sids):
+            ids += [c["id"] for c in _get_all(f"get_cases/{pid}&section_id={sid}", "cases")]
+    ids = list(dict.fromkeys(ids))
+    payload = {"name": name, "include_all": not ids}
+    if description:
+        payload["description"] = description
+    if suite_id:
+        payload["suite_id"] = suite_id
+    if ids:
+        payload["case_ids"] = ids
+    if dry_run:
+        return {"dry_run": True, "project_id": pid, "cases": len(ids), "payload": payload}
+    r = _call("POST", f"add_run/{pid}", payload)
+    return {"created": True, "id": r["id"], "name": r["name"], "cases": len(ids), "url": r.get("url")}
+
+
+@mcp.tool()
+def add_results(run_id: int, results: Union[str, list], dry_run: bool = True) -> dict:
+    """Set results in a run. results: JSON list of {case_id, status, comment}.
+    status: passed | failed | blocked | retest | untested (or numeric id)."""
+    items = json.loads(results) if isinstance(results, str) else results
+    payload = {"results": []}
+    for it in items:
+        row = {"case_id": int(it["case_id"]), "status_id": _status_id(it["status"])}
+        if it.get("comment"):
+            row["comment"] = it["comment"]
+        payload["results"].append(row)
+    if dry_run:
+        return {"dry_run": True, "run_id": run_id, "count": len(payload["results"]), "payload": payload}
+    _call("POST", f"add_results_for_cases/{run_id}", payload)
+    return {"added": len(payload["results"]), "run_id": run_id, "url": f"{TR_URL}/index.php?/runs/view/{run_id}"}
 
 
 if __name__ == "__main__":
