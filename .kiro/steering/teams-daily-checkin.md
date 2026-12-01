@@ -29,14 +29,15 @@ Workflows bot-u hər iş günü təxminən 09:05-də (Bakı vaxtı) 1:1 chat-a "
 
 ## Göndərmə
 
-1. Kartı oxu: `node scripts/teams_raw_message.mjs <conversationId> 3` (xam mesaj) və `python scripts/teams_card_decode.py <raw.json> <messageId>` (sahələr).
+1. Kartı oxu: `scripts\node_run.cmd scripts/teams_raw_message.mjs <conversationId> 3` (xam mesaj) və `python scripts/teams_card_decode.py <raw.json> <messageId>` (sahələr).
 2. Cavabları `artifacts/teams_card_answers.json` faylına yaz, mətni istifadəçiyə göstər və təsdiq al.
-3. Dry-run: `node scripts/teams_card_submit.mjs <conversationId> <messageId> artifacts/teams_card_answers.json` (heç nə göndərmir).
+3. Dry-run: `scripts\node_run.cmd scripts/teams_card_submit.mjs <conversationId> <messageId> artifacts/teams_card_answers.json` (heç nə göndərmir).
 4. Təsdiqdən sonra `--send` əlavə et. Submit geri qaytarılmır, cavab kanala düşür.
 5. Workflows chat-ın `conversationId`-si hər istifadəçidə fərqlidir: `teams_search` ilə `from:Workflows sent:today` axtar, nəticədəki `conversationId` və `messageId` götürülür. `artifacts/` qovluğu git-ə düşmür, `answers.json`-u özün yarat.
 6. Alternativ (UI): `scripts/teams_card_ui.mjs` (Teams web, `TEAMS_HEADLESS=false`, göndərmək üçün `submit` rejimi və `TEAMS_CARD_CONFIRM=send`).
 
 ## Qeydlər
 
+- Node skriptlərini `scripts\node_run.cmd` ilə işlət: repo-dakı portativ Node-u (`vendor\node`) avtomatik seçir, yoxdursa sistem `node`-u istifadə edir.
 - Teams MCP kartı yalnız "Card - access it on go.skype.com/cards.unsupported" kimi göstərir. Kartın JSON-u xam mesajda `<Swift b64="...">` içindədir.
 - Submit endpoint-i: `POST /api/chatsvc/<region>/v1/agents/28:<bot>/invoke`, body `name: "messageback"`, `value` = kartın `ProtectedContent` token-i + cavablar. Token və `userAadToken` heç vaxt fayla yazılmır və ya çıxışda göstərilmir.

@@ -31,6 +31,9 @@ tests/bss_api/results/
 
 # teams MCP: node_modules is installed by scripts/setup_teams.py (package.json, lock and patches/ are tracked)
 vendor/msteams-mcp/node_modules/
+# portable Node.js downloaded by scripts/setup_teams.py when no system Node 20+ (no admin needed)
+vendor/node/
+vendor/_nz/
 # Local venv + auto-update launcher (run.bat)
 .venv/
 .update.lock/

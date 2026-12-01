@@ -38,9 +38,9 @@ if not exist "src\secrets.env" (
   echo     src\secrets.env already exists - left untouched
 )
 
-echo [5/6] Installing the teams MCP server (Node.js) ...
+echo [5/6] Installing the teams MCP server (Node.js; a portable copy is downloaded if you have none - no admin needed) ...
 ".venv\Scripts\python.exe" scripts\setup_teams.py
-if errorlevel 1 echo     WARNING: teams server not installed - install Node.js 20+ and run setup.bat again. Other servers are not affected.
+if errorlevel 1 echo     WARNING: teams server not installed - check access to nodejs.org and registry.npmjs.org (VPN/proxy), then run setup.bat again. Other servers are not affected.
 
 echo [6/6] Registering servers in Kiro config (~/.kiro/settings/mcp.json) ...
 ".venv\Scripts\python.exe" scripts\register_mcp.py || goto fail

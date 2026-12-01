@@ -64,7 +64,9 @@ environment variables.
 
 Requirements: Windows, [Git](https://git-scm.com), Python 3.11+ (on PATH), Kiro, access to the
 Aztelekom network/VPN. For `sv-desktop` the SunVizion desktop client must also be installed.
-For `teams`: [Node.js](https://nodejs.org) 20+ LTS (on PATH). For `outlook`: classic Outlook
+For `teams`: Node.js 20+ is used if you already have it; otherwise `setup.bat` downloads a portable Node.js
+(pinned version, SHA-256 checked) into `vendor\node\` - no installer and no admin rights, but nodejs.org and
+registry.npmjs.org must be reachable. For `outlook`: classic Outlook
 (Office 16) signed in to your mailbox; it can run alongside the new Outlook.
 
 ```powershell

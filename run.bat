@@ -63,7 +63,10 @@ if not exist ".git" set "UPD=0"
   )
   if /i "!SCRIPT!"=="teams" (
     "%PY%" scripts\setup_teams.py <nul >>".update.log" 2>&1
-    node "vendor\msteams-mcp\node_modules\msteams-mcp\dist\index.js"
+    rem Portable Node.js (vendor\node, downloaded by setup_teams.py when no system Node 20+) wins when present.
+    set "NODEEXE=node"
+    if exist "vendor\node\node.exe" set "NODEEXE=vendor\node\node.exe"
+    "!NODEEXE!" "vendor\msteams-mcp\node_modules\msteams-mcp\dist\index.js"
     exit /b !errorlevel!
   )
   "%PY%" "%SCRIPT%"

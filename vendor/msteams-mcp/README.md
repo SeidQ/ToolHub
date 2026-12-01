@@ -7,6 +7,11 @@ It uses your own Teams web session (`teams_login` opens Edge once); no app regis
 (git-ignored) and copies `patches/dist/` over it. `run.bat teams` runs it before every start, so a
 `git pull` with new patches is applied automatically.
 
+Node.js: a system Node 20+ is used if present. If not, `setup_teams.py` downloads a portable Node.js
+(pinned `NODE_VERSION`, SHA-256 verified) from nodejs.org into `vendor/node/` (git-ignored; no installer, no
+admin rights). `run.bat` and `scripts\node_run.cmd` prefer `vendor\node\node.exe` whenever it exists.
+Override the version with the `TEAMS_NODE_VERSION` environment variable.
+
 | Patched file | Change |
 | --- | --- |
 | `dist/api/transcript-api.js` | Substrate returns 401 in this tenant; fall back to the meeting-chat transcript (works for other organisers' meetings). For recurring meetings, pick the recording closest to `meetingDate`. |
