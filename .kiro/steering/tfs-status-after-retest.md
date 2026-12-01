@@ -21,3 +21,9 @@ Bu qayda retest nəticəsinə görə bug-ın statusunu dəyişəndə tətbiq olu
 ## PROD-da da düzəlib (deploy-dan sonra)
 
 - PROD-da yoxlanıb təsdiqlənibsə, bug bağlanır. Comment-də PROD build və yoxlama tarixi göstərilir.
+
+## Retest başqa bug səbəbindən mümkün deyil
+
+- Status `Blocked` olur (birbaşa keçid işləyir: `Answered` / `In testing` → `Blocked`), `Microsoft.VSTS.CMMI.Blocked` = `Yes`, bloklayan bug ilə Related link.
+- Comment qısa olur: nə yoxlana bilmir, hansı bug-a görə (#ID), o düzələndən sonra yoxlanacaq.
+- Nümunə: #330529, #332099 (01.12.2026), bloklayan bug #333489.
