@@ -42,7 +42,11 @@ if not exist ".git" set "UPD=0"
     mkdir ".update.lock" 2>nul && set "GOT=1"
     if "!GOT!"=="1" (
       echo [%date% %time%] update !SRV! >>".update.log"
-      git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=15 pull --ff-only <nul >>".update.log" 2>&1
+      rem On the corporate VPN GitHub is reachable only through the proxy, which needs the Windows login
+      rem (empty user:password + ntlm = SSPI, no password stored). Used only when the proxy answers within 1 s.
+      set "GITPX="
+      powershell -NoProfile -Command "$c = New-Object Net.Sockets.TcpClient; try { if ($c.ConnectAsync('10.0.139.95', 8080).Wait(1000)) { exit 0 } } catch {}; exit 1" >nul 2>&1 && set "GITPX=-c http.proxy=http://:@10.0.139.95:8080 -c http.proxyAuthMethod=ntlm"
+      git !GITPX! -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=15 pull --ff-only <nul >>".update.log" 2>&1
       set "NEED=0"
       fc /b requirements.txt ".venv\req.snapshot" >nul 2>&1 || set "NEED=1"
       fc /b requirements-desktop.txt ".venv\reqd.snapshot" >nul 2>&1 || set "NEED=1"
