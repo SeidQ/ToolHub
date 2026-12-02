@@ -1,6 +1,6 @@
 @echo off
 rem ============================================================
-rem  MCP launcher. Kiro / Claude desktop call: run.bat portal ^| tfs ^| desktop ^| testrail ^| outlook ^| teams
+rem  toolhub MCP launcher. Kiro / Claude desktop call: run.bat portal ^| tfs ^| desktop ^| testrail ^| outlook ^| teams ^| ocm
 rem  1) git pull   2) pip install if requirements changed   3) start server
 rem  stdout is the MCP protocol: nothing may be printed here (logs go to .update.log).
 rem  To disable auto-update create an empty file named .no-autoupdate in this folder.
@@ -19,6 +19,8 @@ if /i "%SRV%"=="tfs"     set "SCRIPT=src\tfs_mcp_server.py"
 if /i "%SRV%"=="desktop" set "SCRIPT=src\desktop_mcp_server.py"
 if /i "%SRV%"=="testrail" set "SCRIPT=src\testrail_mcp_server.py"
 if /i "%SRV%"=="outlook" set "SCRIPT=src\outlook_mcp_server.py"
+rem ocm = Azercell OCM (Java Swing) UI testing; scripts\setup_ocm.py keeps the agent jar + java.policy grant current
+if /i "%SRV%"=="ocm"     set "SCRIPT=src\ocm_mcp_server.py"
 rem teams = Node.js server (msteams-mcp + local patches), see vendor\msteams-mcp\README.md
 if /i "%SRV%"=="teams"   set "SCRIPT=teams"
 if not defined TEAMS_BROWSER set "TEAMS_BROWSER=msedge"
@@ -28,7 +30,7 @@ if not exist ".git" set "UPD=0"
 
 (
   if not defined SCRIPT (
-    echo usage: run.bat portal^|tfs^|desktop^|testrail^|outlook^|teams 1>&2
+    echo usage: run.bat portal^|tfs^|desktop^|testrail^|outlook^|teams^|ocm 1>&2
     exit /b 2
   )
   if not exist "%PY%" (
@@ -66,9 +68,11 @@ if not exist ".git" set "UPD=0"
     rem Portable Node.js (vendor\node, downloaded by setup_teams.py when no system Node 20+) wins when present.
     set "NODEEXE=node"
     if exist "vendor\node\node.exe" set "NODEEXE=vendor\node\node.exe"
-    "!NODEEXE!" "vendor\msteams-mcp\node_modules\msteams-mcp\dist\index.js"
+    rem The launcher routes Graph/SharePoint through the corporate proxy when it is reachable (VPN on).
+    "!NODEEXE!" "scripts\teams_proxy_launch.mjs"
     exit /b !errorlevel!
   )
+  if /i "!SRV!"=="ocm" "%PY%" scripts\setup_ocm.py <nul >>".update.log" 2>&1
   "%PY%" "%SCRIPT%"
   exit /b !errorlevel!
 )

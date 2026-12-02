@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<jnlp codebase="http://ocm.azercell.com:8080/" href="OCM.jnlp" spec="1.0+">
+<!--jnlp codebase="http://ocmtest.azercell.com:2926/" href="OCM.jnlp" spec="1.0+"-->  
+<!--jnlp codebase="http://ocm.azercell.com:2926/" href="OCM.jnlp" spec="1.0+"-->     
+<!--jnlp codebase="http://localhost:8080/" href="OCM.jnlp" spec="1.0+"-->    
+    <information>        
+        <title>OCM - Online Customer Manager</title>        
+        <vendor>AZERCELL</vendor> 
+        <homepage href=""/> 
+        <icon kind="shortcut" href="ocm_32x32.png" width="32" height="32"/> 
+        <icon href="OCMLogo.png" kind="splash" width="456" height="325"/>  
+        <description>Online Customer Manager</description>        
+        <shortcut online="true">         
+            <desktop/>         
+            <menu submenu="Azercell"/>      
+        </shortcut>    
+    </information>
+    <security>
+        <all-permissions/>
+    </security>
+    <resources>
+        <j2se version="1.5+"/>
+        <jar eager="true" href="OCMClient.jar" main="true"/>
+        <jar href="lib/IAS2_UTIL.jar"/>
+        <jar href="lib/antlr.jar"/>
+        <jar href="lib/azercell.jar"/>
+        <jar href="lib/ejb3-persistence.jar"/>
+        <jar href="lib/javadatepicker.jar"/>
+        <jar href="lib/l2fprod-common-buttonbar.jar"/>
+        <jar href="lib/l2fprod-common-tasks.jar"/>
+        <jar href="lib/looks.jar"/>
+        <jar href="lib/jbcl.jar"/>
+        <jar href="lib/swing-layout-1.0.3.jar"/>
+        <jar href="lib/BrowserLauncher2-all-1_3.jar"/>
+        <jar href="lib/pvTable.jar"/>
+        <jar href="lib/pvTree.jar"/>
+        <jar href="lib/AbsoluteLayout.jar"/>
+        <jar href="lib/jdev-rtm.jar"/>
+        <jar href="lib/pvButton.jar"/>
+        <jar href="lib/pvChoice.jar"/>
+        <jar href="lib/pvDateLP.jar"/>
+        <jar href="lib/pvNum.jar"/>
+        <jar href="lib/pvRound.jar"/>
+        <jar href="lib/pvStatic.jar"/>
+        <jar href="lib/pvTab.jar"/>
+        <jar href="lib/pvTime.jar"/>
+        <jar href="lib/customclasses.jar"/>
+        <jar href="lib/apm_data.jar"/>
+        <jar href="lib/apm_util.jar"/>
+        <jar href="lib/apm_server.jar"/>
+        <jar href="lib/com_azercell.jar"/>
+        <jar href="lib/ServiceBridgeClient.jar"/>
+        <jar href="lib/netty-3.2.5.Final.jar"/>
+        <jar href="lib/jsoup-1.7.2.jar"/>
+        <jar href="lib/commons-lang-2.6.jar"/>
+        <jar href="lib/jcalendar-1.4.jar"/>
+        <jar href="lib/LGoodDatePicker-10.4.1.jar"/>
+    </resources>    
+    <application-desc main-class="com.azercell.ocm.gui.OCMMain">    </application-desc>
+</jnlp>

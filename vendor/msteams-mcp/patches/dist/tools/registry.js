@@ -15,6 +15,8 @@ import { tagTools } from './tag-tools.js';
 import { assignmentTools } from './assignment-tools.js';
 // LOCAL ADDITION: calendar write tools via Graph (see calendar-write-tools.js)
 import { calendarWriteTools } from './calendar-write-tools.js';
+// LOCAL ADDITION: send a local file to a chat (see chat-file-tools.js)
+import { chatFileTools } from './chat-file-tools.js';
 // ─────────────────────────────────────────────────────────────────────────────
 // Registry
 // ─────────────────────────────────────────────────────────────────────────────
@@ -28,6 +30,7 @@ const allTools = [
     ...meetingTools,
     ...calendarWriteTools,
     ...fileTools,
+    ...chatFileTools,
     ...tagTools,
     ...assignmentTools,
 ];
@@ -40,7 +43,7 @@ export const toolCategories = [
     { name: 'Search', tools: searchTools.map(t => t.definition.name) },
     { name: 'Messages', tools: [...messageTools, ...sectionTools].map(t => t.definition.name) },
     { name: 'Meetings', tools: [...meetingTools, ...calendarWriteTools].map(t => t.definition.name) },
-    { name: 'Files', tools: [...fileTools, ...tagTools].map(t => t.definition.name) },
+    { name: 'Files', tools: [...fileTools, ...chatFileTools, ...tagTools].map(t => t.definition.name) },
     { name: 'Assignments', tools: assignmentTools.map(t => t.definition.name) },
 ];
 /** Lookup map for tools by name. */

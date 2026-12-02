@@ -1,10 +1,13 @@
-# mcp-for-aztelekom
+# toolhub
 
-A set of [Model Context Protocol (MCP)](https://modelcontextprotocol.io) servers and supporting
-tooling used to automate TFS/Azure DevOps defect management, the Aztelekom web portal, and the
-SunVizion desktop applications. The servers are consumed by MCP clients such as Claude Desktop and
-Kiro; each server exposes tools the client can call to read data, drive the UI, and capture evidence
-screenshots.
+One repository with all [Model Context Protocol (MCP)](https://modelcontextprotocol.io) servers the QA
+team uses from Kiro (and Claude Desktop): TFS/Azure DevOps defects, the Aztelekom web portal, SunVizion
+desktop, TestRail, Outlook, Teams and Azercell OCM. Each server exposes tools the client can call to read
+data, drive the UI and capture evidence. Clone once, run `setup.bat`, and every later push to `main`
+reaches everyone automatically (see *Automatic updates*).
+
+> The repository is **private**: it contains internal hostnames, protocol notes and test data.
+> Never commit `src\secrets.env`.
 
 ## MCP servers
 
@@ -15,7 +18,8 @@ screenshots.
 | `sv-desktop` | SunVizion desktop (WPF) automation via Windows UI Automation. | `src\desktop_mcp_server.py` |
 | `testrail` | TestRail test cases: list, read, create and update (write tools are dry-run by default). | `src\testrail_mcp_server.py` |
 | `outlook` | Send e-mail from your own mailbox through classic Outlook (`send_email`, dry-run by default). | `src\outlook_mcp_server.py` |
-| `teams` | Microsoft Teams with your own Teams login: chats, search, meetings, meeting transcripts (for MoM), and calendar writes (create / update / cancel meetings, accept / decline, personal entries; dry-run by default). Node.js, based on [msteams-mcp](https://github.com/m0nkmaster/msteams-mcp) 0.32.1 with local patches. | `vendor\msteams-mcp\` (see its README) |
+| `teams` | Microsoft Teams with your own Teams login: chats, search, meetings, meeting transcripts (for MoM), calendar writes (create / update / cancel meetings, accept / decline, personal entries) and **sending files to a chat** (`teams_send_file`). Write tools are dry-run by default. Works on VPN: `scripts\teams_proxy_launch.mjs` routes Graph/SharePoint through the corporate proxy when it is reachable. Node.js, based on [msteams-mcp](https://github.com/m0nkmaster/msteams-mcp) 0.32.1 with local patches. | `vendor\msteams-mcp\` (see its README) |
+| `ocm` | Azercell **OCM** (On-Line Customer Manager, Java Swing CRM) UI testing: launch + login, search **test numbers only** (`OCM_TEST_NUMBERS`), read screens as data, handle pop-ups, `_marked` screenshots, trace of client→server calls. Data-changing buttons need `confirm=true`. A small Java agent (`ocm\agent\ocm-agent.jar`, prebuilt) runs inside the OCM JVM. Rules: `.kiro\steering\ocm-rules.md`. | `src\ocm_mcp_server.py` |
 
 ## Supporting tooling
 
@@ -30,7 +34,7 @@ screenshots.
 ## Folder layout
 
 ```
-mcp-for-aztelekom\
+toolhub\
 ├── README.md
 ├── .gitignore
 ├── requirements.txt
@@ -50,7 +54,10 @@ mcp-for-aztelekom\
 │   ├── config\                bug template, contacts, environments, severity, fields, rules
 │   ├── api_tests\             portal API test suites
 │   └── state\                 monitor/validation state
-├── scripts\                   .bat launchers (Task Scheduler + manual runs)
+├── ocm\agent\                 OCM UI agent: Java 6 sources, build.ps1, prebuilt ocm-agent.jar
+├── docs\ocm\                  OCM protocol notes (FINDINGS.md) and screen requirements
+├── vendor\msteams-mcp\        teams server: pinned msteams-mcp + patches\
+├── scripts\                   launchers and helpers (register_mcp, setup_teams, setup_ocm, teams_proxy_launch, md_to_docx)
 └── artifacts\
     └── shots\                 screenshots captured by the servers
 ```
@@ -69,17 +76,27 @@ For `teams`: Node.js 20+ is used if you already have it; otherwise `setup.bat` d
 registry.npmjs.org must be reachable. For `outlook`: classic Outlook
 (Office 16) signed in to your mailbox; it can run alongside the new Outlook.
 
+Clone into a path **without spaces** (required by the OCM agent on Java 6). No admin rights are needed
+for any step.
+
 ```powershell
-git clone https://github.com/SeidQ/mcp-for-aztelekom.git
-cd mcp-for-aztelekom
+git clone https://github.com/SeidQ/toolhub.git C:\Users\<you>\Projects\toolhub
+cd C:\Users\<you>\Projects\toolhub
 setup.bat
 ```
 
+For `ocm`: OCM must already work on the PC (JRE 6 / Java Web Start). `setup.bat` (and later every start of
+the server) runs `scripts\setup_ocm.py`, which adds a grant for `ocm\agent\ocm-agent.jar` to
+`%USERPROFILE%\.java.policy` so Java does not show "Security Warning" prompts. Fill `OCM_USERNAME`,
+`OCM_PASSWORD` and `OCM_TEST_NUMBERS` in `src\secrets.env`, connect the VPN, and ask the assistant to run
+`ocm_launch` and `ocm_login`. Only numbers in `OCM_TEST_NUMBERS` can be searched; every OCM search is
+logged on the OCM server under your user.
+
 1. `setup.bat` (run once) creates `.venv`, installs the packages and Playwright Chromium, creates
    `src\secrets.env` from `src\secrets.env.example`, installs the `teams` server (`npm ci` +
-   patches), and registers the servers (`tfs`, `portal-ui`, `testrail`, `sv-desktop`, `outlook`,
-   `teams`) in `%USERPROFILE%\.kiro\settings\mcp.json`.
-2. Fill in your credentials in `src\secrets.env` (`PORTAL_*`, `TFS_*`, `TESTRAIL_*`) and save.
+   patches), prepares `ocm`, and registers the servers (`tfs`, `portal-ui`, `testrail`, `sv-desktop`,
+   `outlook`, `teams`, `ocm`) in `%USERPROFILE%\.kiro\settings\mcp.json`.
+2. Fill in your credentials in `src\secrets.env` (`PORTAL_*`, `TFS_*`, `TESTRAIL_*`, `OCM_*`) and save.
 3. In Kiro open this folder (File > Open Folder), so the rules in `.kiro\steering\` load, then restart
    Kiro or reconnect the servers in the MCP panel.
 4. `teams`: ask the assistant to run `teams_login` once. It signs in silently with your Windows
@@ -96,7 +113,7 @@ is updated too.
 
 ### Automatic updates
 
-The Kiro config does not start Python directly; it starts `run.bat portal|tfs|desktop|testrail|outlook|teams`
+The Kiro config does not start Python directly; it starts `run.bat portal|tfs|desktop|testrail|outlook|teams|ocm`
 (for `teams`, `run.bat` also re-applies `vendor\msteams-mcp\patches\` and runs `npm ci` when
 `package-lock.json` changed). Every
 time Kiro starts the servers, `run.bat` runs `git pull --ff-only`, reinstalls packages only if

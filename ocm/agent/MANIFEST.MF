@@ -1,0 +1,5 @@
+Manifest-Version: 1.0
+Premain-Class: ocmagent.OcmAgent
+Agent-Class: ocmagent.OcmAgent
+Can-Retransform-Classes: false
+

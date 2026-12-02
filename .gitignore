@@ -40,6 +40,14 @@ vendor/_nz/
 .update.log
 .no-autoupdate
 
+# ocm: agent build output (ocm/agent/ocm-agent.jar itself IS tracked, so no JDK is needed)
+ocm/agent/classes/
+ocm/agent/ocm-agent.new.jar
+# portable JDK downloaded by ocm/agent/build.ps1 (no admin); repo root only
+/tools/
+# local workspace-level Kiro config (servers are registered user-level by register_mcp.py)
+.kiro/settings/
+
 # Defect monitor: only on the owner's machine
 scripts/install_monitor_task.bat
 scripts/run_monitor*.bat
