@@ -141,7 +141,8 @@ if ($PrereqsOnly) { Say ''; Say 'Prerequisites are ready.'; return }
 
 # Find or create the repo folder
 $repo = $null
-if (Test-Path (Join-Path $PSScriptRoot 'setup.bat')) { $repo = $PSScriptRoot }
+# Only a real git checkout counts. A downloaded ZIP has no .git (auto-update would not work), so it is cloned properly below.
+if ((Test-Path (Join-Path $PSScriptRoot 'setup.bat')) -and (Test-Path (Join-Path $PSScriptRoot '.git'))) { $repo = $PSScriptRoot }
 if (-not $repo) {
     if (-not $Dir) {
         $Dir = Join-Path $env:USERPROFILE 'Projects\toolhub'
