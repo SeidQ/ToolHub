@@ -2,11 +2,12 @@
 # Node.js is handled later by setup.bat (scripts\setup_teams.py downloads a portable copy when needed).
 # Safe to run again: anything already installed is detected and skipped.
 #
-#   Fresh PC (no git):  put bootstrap.bat + bootstrap.ps1 in one folder and run bootstrap.bat
+#   Easiest:            run ToolHubSetup.exe (repo root); it embeds this script.
+#   Fresh PC (no git):  download the repo ZIP, run installer\bootstrap.bat
 #   Inside the repo:    setup.bat calls this script itself when Python is missing.
 #
 # Switches: -CheckOnly (only report what is installed), -PrereqsOnly (install Git/Python, no clone, no setup.bat)
-# -Action (used by ToolhubSetup.exe on an existing checkout):
+# -Action (used by ToolHubSetup.exe on an existing checkout):
 #   Install (default)  full install / repair
 #   Status             compare with origin/main and print machine-readable "@@KEY=value" lines, changes nothing
 #   Update             git pull --ff-only, then setup.bat
@@ -258,7 +259,8 @@ if ($PrereqsOnly) { Say ''; Say 'Prerequisites are ready.'; return }
 # Find or create the repo folder
 $repo = $null
 # Only a real git checkout counts. A downloaded ZIP has no .git (auto-update would not work), so it is cloned properly below.
-if ((Test-Path (Join-Path $PSScriptRoot 'setup.bat')) -and (Test-Path (Join-Path $PSScriptRoot '.git'))) { $repo = $PSScriptRoot }
+$here = Split-Path $PSScriptRoot -Parent   # this script lives in <repo>\installer
+if ($here -and (Test-Path (Join-Path $here 'setup.bat')) -and (Test-Path (Join-Path $here '.git'))) { $repo = $here }
 if (-not $repo) {
     if (-not $Dir) { $Dir = Get-DefaultDir }
     if (Test-Path (Join-Path $Dir '.git')) {

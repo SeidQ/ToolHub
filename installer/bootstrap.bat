@@ -1,6 +1,6 @@
 @echo off
-rem toolhub bootstrap for a fresh PC: installs Git + Python (current user, no admin), clones the repo, runs setup.bat.
-rem Keep this file next to bootstrap.ps1 and double-click it.
+rem ToolHub bootstrap for a fresh PC: installs Git + Python (current user, no admin), clones the repo, runs setup.bat.
+rem Keep this file next to bootstrap.ps1 and double-click it. Easier: ToolHubSetup.exe in the repo root.
 setlocal
 cd /d "%~dp0"
 if not exist "%~dp0bootstrap.ps1" (

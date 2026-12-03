@@ -10,7 +10,7 @@ py -3 --version >nul 2>&1 && set "PYCMD=py -3"
 if not defined PYCMD python --version >nul 2>&1 && set "PYCMD=python"
 if not defined PYCMD (
   echo Python 3.11+ not found - installing it for the current user ^(no admin needed^) ...
-  powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0bootstrap.ps1" -PrereqsOnly
+  powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0installer\bootstrap.ps1" -PrereqsOnly
   rem the new PATH is not visible in this window yet, so look in the per-user install folder
   for /d %%D in ("%LOCALAPPDATA%\Programs\Python\Python3*") do if exist "%%~D\python.exe" set "PYCMD=%%~D\python.exe"
 )
@@ -63,7 +63,7 @@ echo   3. Restart Kiro ^(or reconnect the MCP servers in the Kiro MCP panel^)
 echo   4. teams: ask the assistant to call teams_login once ^(Edge sign-in^)
 echo Updates are automatic: every time Kiro starts the servers, run.bat does a git pull.
 echo.
-rem ToolhubSetup.exe sets TOOLHUB_NOPAUSE so the window does not wait for a key
+rem ToolHubSetup.exe sets TOOLHUB_NOPAUSE so the window does not wait for a key
 if not defined TOOLHUB_NOPAUSE pause
 exit /b 0
 

@@ -1,12 +1,12 @@
-# Builds installer\ToolhubSetup.exe with the C# compiler that ships with Windows (no SDK needed).
-# bootstrap.ps1 is embedded in the exe, so rebuild after every change to bootstrap.ps1.
+# Builds ToolHubSetup.exe (repo root) with the C# compiler that ships with Windows (no SDK needed).
+# installer\bootstrap.ps1 is embedded in the exe, so rebuild after every change to bootstrap.ps1.
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (-not (Test-Path $csc)) { throw "csc.exe not found: $csc" }
 $root = Split-Path $PSScriptRoot -Parent
-$out = Join-Path $PSScriptRoot 'ToolhubSetup.exe'
+$out = Join-Path $root 'ToolHubSetup.exe'
 $icoPath = Join-Path $PSScriptRoot 'app.ico'
 
 # --- app icon: blue gradient rounded square with "TH" (single 256x256 PNG-compressed entry) ---
@@ -45,8 +45,8 @@ $w.Close(); $fs.Close()
 
 & $csc /nologo /target:winexe /codepage:65001 /platform:anycpu "/out:$out" `
     "/win32manifest:$PSScriptRoot\app.manifest" "/win32icon:$icoPath" `
-    "/resource:$root\bootstrap.ps1,bootstrap.ps1" `
+    "/resource:$PSScriptRoot\bootstrap.ps1,bootstrap.ps1" `
     /reference:System.Windows.Forms.dll /reference:System.Drawing.dll `
-    "$PSScriptRoot\ToolhubSetup.cs"
+    "$PSScriptRoot\ToolHubSetup.cs"
 if ($LASTEXITCODE -ne 0) { throw "Build failed (exit $LASTEXITCODE)" }
 Write-Host "Built: $out ($([math]::Round((Get-Item $out).Length / 1KB)) KB)"

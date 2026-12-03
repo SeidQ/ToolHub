@@ -1,4 +1,4 @@
-// ToolHub Setup - modern WinForms installer + updater around bootstrap.ps1 (embedded as a resource).
+// ToolHub Setup - WinForms installer + updater around bootstrap.ps1 (embedded as a resource).
 // Build: installer\build.ps1 (uses the C# compiler that ships with Windows, nothing to install).
 using System;
 using System.Collections.Generic;
@@ -15,7 +15,7 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("ToolHub Setup")]
 [assembly: AssemblyProduct("ToolHub")]
 [assembly: AssemblyCompany("Said Gaziyev")]
-[assembly: AssemblyDescription("ToolHub quraşdırıcısı və yeniləyicisi")]
+[assembly: AssemblyDescription("ToolHub installer and updater")]
 [assembly: AssemblyVersion("1.2.0.0")]
 
 namespace ToolhubSetup
@@ -94,7 +94,7 @@ namespace ToolhubSetup
 
             TextRenderer.DrawText(g, "ToolHub", new Font("Segoe UI Semibold", 26F), new Point(112, 22), Color.White,
                 TextFormatFlags.NoPadding);
-            TextRenderer.DrawText(g, "QA komandası üçün alətlər toplusu", new Font("Segoe UI", 10.5F), new Point(115, 68),
+            TextRenderer.DrawText(g, "Tools for the QA team", new Font("Segoe UI", 10.5F), new Point(115, 68),
                 Color.FromArgb(203, 213, 225), TextFormatFlags.NoPadding);
         }
     }
@@ -326,11 +326,11 @@ namespace ToolhubSetup
     {
         static readonly string[] InstallSteps = new string[]
         {
-            "Mühit yoxlanılır", "Git", "Python", "ToolHub yüklənir", "Asılılıqlar və tənzimləmə"
+            "Checking the environment", "Git", "Python", "Downloading ToolHub", "Dependencies and configuration"
         };
         static readonly string[] UpdateSteps = new string[]
         {
-            "GitHub ilə müqayisə", "Dəyişikliklər alınır", "Asılılıqlar və tənzimləmə"
+            "Comparing with GitHub", "Getting changes", "Dependencies and configuration"
         };
         static readonly float[] InstallTargets = new float[] { 4, 12, 30, 50, 55 };
         static readonly float[] UpdateTargets = new float[] { 10, 35, 45 };
@@ -366,7 +366,7 @@ namespace ToolhubSetup
 
         public MainForm()
         {
-            Text = "ToolHub Quraşdırma";
+            Text = "ToolHub Setup";
             ClientSize = new Size(640, 534);
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
@@ -377,7 +377,7 @@ namespace ToolhubSetup
 
             header.SetBounds(0, 0, 640, 120);
 
-            lblDir.Text = "Quraşdırma qovluğu";
+            lblDir.Text = "Install folder";
             lblDir.Font = new Font("Segoe UI Semibold", 9.5F);
             lblDir.ForeColor = UI.Muted;
             lblDir.SetBounds(30, 138, 300, 20);
@@ -390,7 +390,7 @@ namespace ToolhubSetup
                 if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; if (!running) CheckStatus(true); }
             };
 
-            btnBrowse.Text = "Seç...";
+            btnBrowse.Text = "Browse...";
             btnBrowse.Fill = UI.Line;
             btnBrowse.Hover = Color.FromArgb(203, 213, 225);
             btnBrowse.TextColor = UI.Ink;
@@ -402,16 +402,16 @@ namespace ToolhubSetup
 
             lblStatus.ForeColor = UI.Muted;
             lblStatus.AutoEllipsis = true;
-            lblStatus.Text = "Hazırdır. \"Quraşdır\" düyməsinə basın.";
+            lblStatus.Text = "Ready. Click \"Install\" to start.";
 
-            lnkLog.Text = "Ətraflı göstər";
+            lnkLog.Text = "Show details";
             lnkLog.LinkColor = UI.Accent;
             lnkLog.ActiveLinkColor = UI.AccentDark;
             lnkLog.LinkBehavior = LinkBehavior.HoverUnderline;
             lnkLog.AutoSize = false;
             lnkLog.LinkClicked += delegate { logVisible = !logVisible; ApplyLayout(); };
 
-            lnkRepair.Text = "Yenidən quraşdır (təmir)";
+            lnkRepair.Text = "Reinstall (repair)";
             lnkRepair.LinkColor = UI.Accent;
             lnkRepair.ActiveLinkColor = UI.AccentDark;
             lnkRepair.LinkBehavior = LinkBehavior.HoverUnderline;
@@ -430,11 +430,11 @@ namespace ToolhubSetup
 
             card.Visible = false;
 
-            footer.Text = "Said Gaziyev tərəfindən hazırlanıb";
+            footer.Text = "Made by Said Gaziyev";
             footer.ForeColor = Color.FromArgb(148, 163, 184);
             footer.Font = new Font("Segoe UI", 8.5F);
 
-            btnMain.Text = "Quraşdır";
+            btnMain.Text = "Install";
             btnMain.Click += OnMainClick;
 
             Controls.AddRange(new Control[] { header, lblDir, inputDir, btnBrowse, steps, bar, lblStatus, lnkLog, lnkRepair, txtLog, card, footer, btnMain });
@@ -501,7 +501,7 @@ namespace ToolhubSetup
                 bar.SetBounds(30, sy, 580, 8);
                 lblStatus.SetBounds(30, sy + 16, 580, 20);
                 lnkLog.SetBounds(30, sy + 42, 200, 20);
-                lnkLog.Text = logVisible ? "Ətraflı gizlət" : "Ətraflı göstər";
+                lnkLog.Text = logVisible ? "Hide details" : "Show details";
                 if (logVisible)
                 {
                     txtLog.Visible = true;
@@ -523,7 +523,7 @@ namespace ToolhubSetup
         {
             using (FolderBrowserDialog d = new FolderBrowserDialog())
             {
-                d.Description = "ToolHub qovluğunu seçin (artıq quraşdırılıbsa, onun özünü; yeni üçün üst qovluğu)";
+                d.Description = "Choose the ToolHub folder (an existing install itself, or the parent folder for a new one)";
                 if (d.ShowDialog(this) == DialogResult.OK)
                 {
                     inputDir.Box.Text = Directory.Exists(Path.Combine(d.SelectedPath, ".git"))
@@ -559,9 +559,9 @@ namespace ToolhubSetup
             target = 0;
             bar.Value = 0;
             lblStatus.ForeColor = UI.Muted;
-            lblStatus.Text = "Hazırdır. \"Quraşdır\" düyməsinə basın.";
+            lblStatus.Text = "Ready. Click \"Install\" to start.";
             mainAction = "install";
-            btnMain.Text = "Quraşdır";
+            btnMain.Text = "Install";
             btnMain.Enabled = true;
             ApplyLayout();
         }
@@ -582,9 +582,9 @@ namespace ToolhubSetup
             view = "status";
             showRepair = false;
             mainAction = "none";
-            btnMain.Text = "Yoxlanılır...";
+            btnMain.Text = "Checking...";
             btnMain.Enabled = false;
-            card.Set("gray", "Versiya yoxlanılır...", "GitHub ilə müqayisə edilir. Bir neçə saniyə çəkə bilər.");
+            card.Set("gray", "Checking version...", "Comparing with GitHub. This can take a few seconds.");
             ApplyLayout();
             kv.Clear(); reasons.Clear(); files.Clear();
             RunPs("Status", dir, OnStatusDone);
@@ -594,7 +594,7 @@ namespace ToolhubSetup
         {
             try
             {
-                string repoExe = Path.Combine(dir, "installer\\ToolhubSetup.exe");
+                string repoExe = Path.Combine(dir, "ToolHubSetup.exe");
                 string me = Application.ExecutablePath;
                 if (!File.Exists(repoExe) || string.Equals(Path.GetFullPath(repoExe), Path.GetFullPath(me), StringComparison.OrdinalIgnoreCase))
                     return "";
@@ -602,7 +602,7 @@ namespace ToolhubSetup
                 {
                     string a = BitConverter.ToString(sha.ComputeHash(File.ReadAllBytes(repoExe)));
                     string b = BitConverter.ToString(sha.ComputeHash(File.ReadAllBytes(me)));
-                    if (a != b) return "\nQuraşdırıcının daha yeni versiyası var: installer\\ToolhubSetup.exe";
+                    if (a != b) return "\nA newer installer is available: ToolHubSetup.exe in the ToolHub folder.";
                 }
             }
             catch { }
@@ -622,8 +622,8 @@ namespace ToolhubSetup
             showRepair = false;
             if (code != 0 || state.Length == 0)
             {
-                card.Set("err", "Yoxlama alınmadı", "Versiya yoxlanıla bilmədi (PowerShell xətası). Jurnal: " + logFile);
-                mainAction = "recheck"; btnMain.Text = "Yenidən yoxla";
+                card.Set("err", "Check failed", "Could not check the version (PowerShell error). Log: " + logFile);
+                mainAction = "recheck"; btnMain.Text = "Check again";
             }
             else if (state == "missing")
             {
@@ -632,20 +632,20 @@ namespace ToolhubSetup
             }
             else if (state == "uptodate")
             {
-                string body = "Commit: " + Kv("LOCAL") + "  •  " + Kv("DATE") + "\nSon dəyişiklik: " + Kv("SUBJECT") +
-                              "\n\nHeç bir yeniləmə lazım deyil.";
-                if (Kv("PIN") == "1") body += "\nQeyd: avtomatik yeniləmə söndürülüb (.no-autoupdate faylı).";
+                string body = "Commit: " + Kv("LOCAL") + "  •  " + Kv("DATE") + "\nLatest change: " + Kv("SUBJECT") +
+                              "\n\nNothing to update.";
+                if (Kv("PIN") == "1") body += "\nNote: auto-update is turned off (.no-autoupdate file).";
                 body += InstallerNote(dir);
-                card.Set("ok", "Ən son versiyadır", body);
-                mainAction = "close"; btnMain.Text = "Bağla";
+                card.Set("ok", "You have the latest version", body);
+                mainAction = "close"; btnMain.Text = "Close";
                 showRepair = true;
             }
             else if (state == "behind")
             {
-                card.Set("info", "Yeni versiya var",
-                    Kv("BEHIND") + " yeni dəyişiklik gəlir.\nSon dəyişiklik: " + Kv("SUBJECT") + "\nYeni: " + Kv("REMOTE") + "  •  " + Kv("DATE") +
-                    "\nİndiki: " + Kv("LOCAL") + "\n\n\"Yenilə\" düyməsi dəyişiklikləri yükləyəcək və lazım olan quraşdırmanı edəcək." + InstallerNote(dir));
-                mainAction = "update"; btnMain.Text = "Yenilə";
+                card.Set("info", "A new version is available",
+                    Kv("BEHIND") + " new change(s).\nLatest change: " + Kv("SUBJECT") + "\nNew: " + Kv("REMOTE") + "  •  " + Kv("DATE") +
+                    "\nCurrent: " + Kv("LOCAL") + "\n\n\"Update\" downloads the changes and installs whatever is needed." + InstallerNote(dir));
+                mainAction = "update"; btnMain.Text = "Update";
             }
             else if (state == "blocked")
             {
@@ -657,32 +657,32 @@ namespace ToolhubSetup
                     {
                         string list = string.Join(", ", files.GetRange(0, Math.Min(4, files.Count)).ToArray());
                         if (files.Count > 4) list += " (+" + (files.Count - 4) + ")";
-                        sb.AppendLine("•  Lokal dəyişikliklər yeniləmə ilə toqquşur: " + list + ". Düzəlt: bunlar git stash ilə kənara qoyulur, heç nə silinmir.");
+                        sb.AppendLine("•  Local changes conflict with the update: " + list + ". Fix: they are put aside with git stash, nothing is deleted.");
                     }
                     else if (r == "branch")
-                        sb.AppendLine("•  Repo '" + Kv("BRANCH") + "' branch-ındadır, 'main' lazımdır. Düzəlt: main-ə keçir.");
+                        sb.AppendLine("•  The repo is on branch '" + Kv("BRANCH") + "', 'main' is needed. Fix: switches to main.");
                     else if (r == "pin")
-                        sb.AppendLine("•  Avtomatik yeniləmə söndürülüb (.no-autoupdate). Düzəlt: faylı silir.");
+                        sb.AppendLine("•  Auto-update is turned off (.no-autoupdate). Fix: deletes the file.");
                     else if (r == "diverged")
                     {
                         fixable = false;
-                        sb.AppendLine("•  Lokal commit-lər var, main ilə ayrılıb. Avtomatik həll olunmur, əl ilə həll lazımdır.");
+                        sb.AppendLine("•  There are local commits that diverged from main. This cannot be fixed automatically, resolve it by hand.");
                     }
                 }
-                card.Set("warn", "Yeniləmə bloklanıb", sb.ToString().TrimEnd());
-                if (fixable) { mainAction = "fix"; btnMain.Text = "Düzəlt və yenilə"; }
-                else { mainAction = "recheck"; btnMain.Text = "Yenidən yoxla"; }
+                card.Set("warn", "Update is blocked", sb.ToString().TrimEnd());
+                if (fixable) { mainAction = "fix"; btnMain.Text = "Fix and update"; }
+                else { mainAction = "recheck"; btnMain.Text = "Check again"; }
             }
             else if (state == "offline")
             {
-                card.Set("err", "GitHub-a qoşulmaq olmur",
-                    "VPN-i və internet bağlantısını yoxlayın, sonra yenidən yoxlayın.\nLokal versiya: " + version);
-                mainAction = "recheck"; btnMain.Text = "Yenidən yoxla";
+                card.Set("err", "Cannot reach GitHub",
+                    "Check the VPN and internet connection, then check again.\nLocal version: " + version);
+                mainAction = "recheck"; btnMain.Text = "Check again";
             }
             else
             {
-                card.Set("err", "Naməlum vəziyyət", state);
-                mainAction = "recheck"; btnMain.Text = "Yenidən yoxla";
+                card.Set("err", "Unknown state", state);
+                mainAction = "recheck"; btnMain.Text = "Check again";
             }
             ApplyLayout();
         }
@@ -709,17 +709,17 @@ namespace ToolhubSetup
                 string t = line.Substring(3);
                 if (install)
                 {
-                    if (t.StartsWith("Checking")) SetStage(0, "Mühit yoxlanılır...");
-                    else if (t.StartsWith("Installing portable Git")) SetStage(1, "Git quraşdırılır...");
-                    else if (t.StartsWith("Installing Python")) SetStage(2, "Python quraşdırılır... bir neçə dəqiqə çəkə bilər");
-                    else if (t.StartsWith("Cloning") || t.StartsWith("Repo already")) SetStage(3, "ToolHub yüklənir... (GitHub girişi brauzerdə açıla bilər)");
-                    else if (t.StartsWith("Running setup.bat")) SetStage(4, "Asılılıqlar quraşdırılır...");
+                    if (t.StartsWith("Checking")) SetStage(0, "Checking the environment...");
+                    else if (t.StartsWith("Installing portable Git")) SetStage(1, "Installing Git...");
+                    else if (t.StartsWith("Installing Python")) SetStage(2, "Installing Python... this can take a few minutes");
+                    else if (t.StartsWith("Cloning") || t.StartsWith("Repo already")) SetStage(3, "Downloading ToolHub... (GitHub sign-in may open in the browser)");
+                    else if (t.StartsWith("Running setup.bat")) SetStage(4, "Installing dependencies...");
                 }
                 else
                 {
-                    if (t.StartsWith("Fetching")) SetStage(0, "GitHub ilə müqayisə edilir...");
-                    else if (t.StartsWith("Updating")) SetStage(1, "Dəyişikliklər yüklənir...");
-                    else if (t.StartsWith("Running setup.bat")) SetStage(2, "Asılılıqlar yoxlanılır...");
+                    if (t.StartsWith("Fetching")) SetStage(0, "Comparing with GitHub...");
+                    else if (t.StartsWith("Updating")) SetStage(1, "Downloading changes...");
+                    else if (t.StartsWith("Running setup.bat")) SetStage(2, "Checking dependencies...");
                 }
             }
             else if (stage == (install ? 4 : 2) && line.StartsWith("[") && line.IndexOf(']') > 0 && line.IndexOf('/') > 0 && line.IndexOf('/') < line.IndexOf(']'))
@@ -757,11 +757,11 @@ namespace ToolhubSetup
             string dir = CurDir();
             if (dir.Length == 0)
             {
-                MessageBox.Show(this, "Qovluq yolunu yazın.", "ToolHub", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(this, "Enter the folder path.", "ToolHub", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
             if (action == "Install" && dir.IndexOf(' ') >= 0 &&
-                MessageBox.Show(this, "Yolda boşluq var. OCM agent belə yolda işləməyə bilər. Yenə də davam edilsin?",
+                MessageBox.Show(this, "The path contains spaces. The OCM agent may not work in such a path. Continue anyway?",
                     "ToolHub", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                 return;
 
@@ -776,7 +776,7 @@ namespace ToolhubSetup
             kv.Clear(); reasons.Clear(); files.Clear();
             txtLog.Clear();
             lblStatus.ForeColor = UI.Muted;
-            lblStatus.Text = action == "Install" ? "Quraşdırma başladı..." : "Yeniləmə başladı...";
+            lblStatus.Text = action == "Install" ? "Installation started..." : "Update started...";
             ApplyLayout();
             RunPs(action, dir, Done);
         }
@@ -793,7 +793,7 @@ namespace ToolhubSetup
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, "Skript hazırlana bilmədi: " + ex.Message, "ToolHub", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(this, "Could not prepare the script: " + ex.Message, "ToolHub", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
 
@@ -818,7 +818,7 @@ namespace ToolhubSetup
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, "PowerShell başlamadı: " + ex.Message, "ToolHub", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(this, "PowerShell did not start: " + ex.Message, "ToolHub", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
             p.StandardInput.Close();   // a prompt must fail instead of hanging the window
@@ -881,20 +881,20 @@ namespace ToolhubSetup
                 view = "done";
                 if (install)
                 {
-                    card.Set("ok", "Hazırdır! ToolHub quraşdırıldı.",
-                        "1.  src\\secrets.env faylını öz məlumatlarınızla doldurun (Notepad açılıb).\n" +
-                        "2.  Kiro-da File > Open Folder ilə ToolHub qovluğunu açın.\n" +
-                        "3.  Kiro-nu yenidən başladın.");
+                    card.Set("ok", "Done! ToolHub is installed.",
+                        "1.  Fill in src\\secrets.env with your credentials (opened in Notepad).\n" +
+                        "2.  In Kiro, open the ToolHub folder (File > Open Folder).\n" +
+                        "3.  Restart Kiro.");
                 }
                 else
                 {
-                    string body = "Versiya: " + Kv("NEW") + ". Kiro-nu yenidən başladın ki, yeni versiya yüklənsin.";
+                    string body = "Version: " + Kv("NEW") + ". Restart Kiro to load the new version.";
                     if (Kv("STASHED") == "1")
-                        body += "\n\nLokal dəyişikliklər itmədi, git stash-da saxlanıldı (geri qaytarmaq: git stash pop).";
-                    card.Set("ok", "Yeniləndi!", body);
+                        body += "\n\nYour local changes were not lost, they are saved in git stash (restore with: git stash pop).";
+                    card.Set("ok", "Updated!", body);
                 }
                 mainAction = "open";
-                btnMain.Text = "Qovluğu aç";
+                btnMain.Text = "Open folder";
             }
             else
             {
@@ -903,12 +903,12 @@ namespace ToolhubSetup
                     steps.States[i] = i < s ? 2 : (i == s ? 3 : 0);
                 steps.Invalidate();
                 lblStatus.ForeColor = UI.Err;
-                lblStatus.Text = "Xəta (kod " + code + "). VPN və GitHub girişini yoxlayın. Jurnal: " + logFile;
-                if (install) { mainAction = "retry"; btnMain.Text = "Yenidən cəhd et"; }
+                lblStatus.Text = "Error (code " + code + "). Check the VPN and GitHub access. Log: " + logFile;
+                if (install) { mainAction = "retry"; btnMain.Text = "Try again"; }
                 else
                 {
                     // re-run the check: it explains exactly what blocks the update
-                    mainAction = "recheck"; btnMain.Text = "Səbəbi yoxla";
+                    mainAction = "recheck"; btnMain.Text = "Show the reason";
                 }
                 logVisible = true;
             }
@@ -918,7 +918,7 @@ namespace ToolhubSetup
         void SetBusy(bool busy)
         {
             btnMain.Enabled = !busy;
-            if (busy && curAction != "Status") btnMain.Text = curAction == "Install" ? "Quraşdırılır..." : "Yenilənir...";
+            if (busy && curAction != "Status") btnMain.Text = curAction == "Install" ? "Installing..." : "Updating...";
             btnBrowse.Enabled = !busy;
             inputDir.Box.Enabled = !busy;
             inputDir.Invalidate();
@@ -932,7 +932,7 @@ namespace ToolhubSetup
                 try { Process.Start(new ProcessStartInfo("taskkill", "/T /F /PID " + proc.Id) { CreateNoWindow = true, UseShellExecute = false }); } catch { }
                 return;
             }
-            if (MessageBox.Show(this, "Əməliyyat davam edir. Dayandırılsın?", "ToolHub",
+            if (MessageBox.Show(this, "An operation is in progress. Stop it?", "ToolHub",
                     MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
             {
                 e.Cancel = true;
