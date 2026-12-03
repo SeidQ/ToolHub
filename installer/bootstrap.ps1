@@ -174,6 +174,15 @@ function Invoke-GitNet([string[]]$gitArgs) {
 
 function First($x) { return (@($x) | Select-Object -First 1) }
 
+# Untracked, not ignored files that exist in origin/main but not in HEAD: git pull refuses to overwrite them.
+function Get-UntrackedCollisions {
+    $untracked = @(G -c core.quotepath=off ls-files --others --exclude-standard)
+    if ($untracked.Count -eq 0) { return @() }
+    $remote = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    foreach ($f in @(G -c core.quotepath=off ls-tree -r --name-only origin/main)) { [void]$remote.Add($f) }
+    return @($untracked | Where-Object { $remote.Contains($_) })
+}
+
 function Get-RepoStatus {
     if (-not (Test-Path (Join-Path $script:RepoDir '.git'))) { Kv 'STATE' 'missing'; return }
     $online = Invoke-GitNet @('fetch', 'origin', '--quiet')
@@ -198,6 +207,9 @@ function Get-RepoStatus {
     $incoming = @(G diff --name-only HEAD origin/main)
     $overlap = @($dirty | Where-Object { $incoming -contains $_ })
     if ($overlap.Count -gt 0) { $reasons += 'dirty'; $overlap | ForEach-Object { Kv 'FILE' $_ } }
+    # a personal (untracked) file with the same path as a file that arrives with the update also blocks a pull
+    $clash = @(Get-UntrackedCollisions)
+    if ($clash.Count -gt 0) { $reasons += 'untracked'; $clash | ForEach-Object { Kv 'UFILE' $_ } }
     if ($ahead -gt 0 -and $behind -gt 0 -and $branch -eq 'main') { $reasons += 'diverged' }
     if ($pin -and $behind -gt 0) { $reasons += 'pin' }
     $reasons | ForEach-Object { Kv 'REASON' $_ }
@@ -214,6 +226,20 @@ function Invoke-RepoUpdate([bool]$Fix) {
             $null = G stash push -m "ToolHub auto-stash $(Get-Date -Format 'yyyy-MM-dd HH:mm')"
             if ($LASTEXITCODE -ne 0) { throw 'git stash failed' }
             Kv 'STASHED' 1
+        }
+        # personal files in the way of incoming files are moved (never deleted) to local\_moved\<time>\
+        $clash = @(Get-UntrackedCollisions)
+        if ($clash.Count -gt 0) {
+            $dest = Join-Path $script:RepoDir ("local\_moved\" + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+            foreach ($f in $clash) {
+                $src = Join-Path $script:RepoDir ($f -replace '/', '\')
+                $to = Join-Path $dest ($f -replace '/', '\')
+                New-Item -ItemType Directory -Force -Path (Split-Path $to) | Out-Null
+                Move-Item -LiteralPath $src -Destination $to -Force
+                Say "Moved personal file $f -> $to"
+                Kv 'MOVED' $f
+            }
+            Kv 'MOVEDTO' $dest
         }
         if ((First (G rev-parse --abbrev-ref HEAD)) -ne 'main') {
             Say 'Switching to main'

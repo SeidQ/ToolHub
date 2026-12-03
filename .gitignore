@@ -48,6 +48,14 @@ ocm/agent/ocm-agent.new.jar
 # local workspace-level Kiro config (servers are registered user-level by register_mcp.py)
 .kiro/settings/
 
+# Personal space: each user's own scripts, tasks and notes. git pull never touches it, nothing is pushed.
+# Rules: .kiro/steering/personal-space.md
+/local/*
+!/local/README.md
+# Personal Kiro rules (one user's own answer/display preferences)
+.kiro/steering/personal*.md
+!.kiro/steering/personal-space.md
+
 # Defect monitor: only on the owner's machine
 scripts/install_monitor_task.bat
 scripts/run_monitor*.bat

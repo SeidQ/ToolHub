@@ -354,6 +354,15 @@ namespace ToolhubSetup
         readonly Dictionary<string, string> kv = new Dictionary<string, string>();
         readonly List<string> reasons = new List<string>();
         readonly List<string> files = new List<string>();
+        readonly List<string> ufiles = new List<string>();
+        readonly List<string> moved = new List<string>();
+
+        static string ShortList(List<string> l)
+        {
+            string s = string.Join(", ", l.GetRange(0, Math.Min(4, l.Count)).ToArray());
+            if (l.Count > 4) s += " (+" + (l.Count - 4) + ")";
+            return s;
+        }
 
         Process proc;
         bool running, logVisible, showRepair;
@@ -586,7 +595,7 @@ namespace ToolhubSetup
             btnMain.Enabled = false;
             card.Set("gray", "Checking version...", "Comparing with GitHub. This can take a few seconds.");
             ApplyLayout();
-            kv.Clear(); reasons.Clear(); files.Clear();
+            kv.Clear(); reasons.Clear(); files.Clear(); ufiles.Clear(); moved.Clear();
             RunPs("Status", dir, OnStatusDone);
         }
 
@@ -655,10 +664,11 @@ namespace ToolhubSetup
                 {
                     if (r == "dirty")
                     {
-                        string list = string.Join(", ", files.GetRange(0, Math.Min(4, files.Count)).ToArray());
-                        if (files.Count > 4) list += " (+" + (files.Count - 4) + ")";
-                        sb.AppendLine("•  Local changes conflict with the update: " + list + ". Fix: they are put aside with git stash, nothing is deleted.");
+                        sb.AppendLine("•  Local changes conflict with the update: " + ShortList(files) + ". Fix: they are put aside with git stash, nothing is deleted.");
                     }
+                    else if (r == "untracked")
+                        sb.AppendLine("•  Your own files have the same name as new ToolHub files: " + ShortList(ufiles) +
+                                      ". Fix: they are moved to local\\_moved\\, nothing is deleted. Keep personal files in local\\ to avoid this.");
                     else if (r == "branch")
                         sb.AppendLine("•  The repo is on branch '" + Kv("BRANCH") + "', 'main' is needed. Fix: switches to main.");
                     else if (r == "pin")
@@ -773,7 +783,7 @@ namespace ToolhubSetup
             bar.Value = 0;
             target = 2;
             steps.States[0] = 1;
-            kv.Clear(); reasons.Clear(); files.Clear();
+            kv.Clear(); reasons.Clear(); files.Clear(); ufiles.Clear(); moved.Clear();
             txtLog.Clear();
             lblStatus.ForeColor = UI.Muted;
             lblStatus.Text = action == "Install" ? "Installation started..." : "Update started...";
@@ -855,6 +865,8 @@ namespace ToolhubSetup
                             string k = line.Substring(2, eq - 2), v = line.Substring(eq + 1);
                             if (k == "REASON") reasons.Add(v);
                             else if (k == "FILE") files.Add(v);
+                            else if (k == "UFILE") ufiles.Add(v);
+                            else if (k == "MOVED") moved.Add(v);
                             else kv[k] = v;
                         }
                         return;
@@ -891,6 +903,8 @@ namespace ToolhubSetup
                     string body = "Version: " + Kv("NEW") + ". Restart Kiro to load the new version.";
                     if (Kv("STASHED") == "1")
                         body += "\n\nYour local changes were not lost, they are saved in git stash (restore with: git stash pop).";
+                    if (moved.Count > 0)
+                        body += "\n\nYour files " + ShortList(moved) + " were moved to " + Kv("MOVEDTO") + ".";
                     card.Set("ok", "Updated!", body);
                 }
                 mainAction = "open";

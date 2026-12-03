@@ -163,6 +163,25 @@ new code the next time Kiro is restarted - nothing to run by hand.
 - To pin a machine to its current version, create an empty file named `.no-autoupdate` in the repo folder.
 - Work on a `dev` branch and merge to `main` only after checking; users follow `main`.
 
+### Personal changes (keep updates conflict-free)
+
+`git pull` only updates shared files, it never deletes your own files. It does stop when you edited a shared
+file that the update also changes, or when your own file has the same path as a new ToolHub file. Keep
+personal things out of shared files:
+
+| What | Where (git-ignored) |
+| --- | --- |
+| Own scripts, Task Scheduler jobs, templates, exports | `local\` (see `local\README.md`) |
+| Own answer preferences in Kiro ("show bugs as a short list") | `.kiro\steering\personal.md` |
+| Own MCP servers | your `%USERPROFILE%\.kiro\settings\mcp.json`, under a name ToolHub does not use |
+| Credentials, own settings | `src\secrets.env` |
+
+Kiro follows `.kiro\steering\personal-space.md`: when a user asks for something only for themselves, it
+puts it in these places instead of editing shared files. A personal rule can change how answers look in
+chat, but never the data written to TFS / TestRail / mail or the safety rules (OCM test numbers, dry-run
+and approval). `ToolHubSetup.exe` lists anything that still blocks an update; **Fix and update** stashes
+edited shared files and moves clashing personal files to `local\_moved\` (nothing is deleted).
+
 ## Manual install
 
 ```powershell
