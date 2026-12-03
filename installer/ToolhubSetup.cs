@@ -1,11 +1,13 @@
-// ToolHub Setup - modern WinForms wrapper around bootstrap.ps1 (embedded as a resource).
+// ToolHub Setup - modern WinForms installer + updater around bootstrap.ps1 (embedded as a resource).
 // Build: installer\build.ps1 (uses the C# compiler that ships with Windows, nothing to install).
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
@@ -13,8 +15,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("ToolHub Setup")]
 [assembly: AssemblyProduct("ToolHub")]
 [assembly: AssemblyCompany("Said Gaziyev")]
-[assembly: AssemblyDescription("ToolHub quraşdırıcısı")]
-[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyDescription("ToolHub quraşdırıcısı və yeniləyicisi")]
+[assembly: AssemblyVersion("1.2.0.0")]
 
 namespace ToolhubSetup
 {
@@ -73,7 +75,6 @@ namespace ToolhubSetup
             using (LinearGradientBrush b = new LinearGradientBrush(ClientRectangle, Color.FromArgb(15, 23, 42), Color.FromArgb(37, 99, 235), 20f))
                 g.FillRectangle(b, ClientRectangle);
 
-            // decorative soft circles
             using (SolidBrush c1 = new SolidBrush(Color.FromArgb(22, 255, 255, 255)))
             {
                 g.FillEllipse(c1, Width - 150, -70, 220, 220);
@@ -273,17 +274,66 @@ namespace ToolhubSetup
         }
     }
 
+    // ---------- colored info card (title + wrapped body) ----------
+    class InfoCard : Control
+    {
+        string title = "", body = "";
+        Color bg, fg, accent;
+
+        public InfoCard()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            Set("gray", "", "");
+        }
+
+        public void Set(string kind, string t, string b)
+        {
+            title = t; body = b;
+            switch (kind)
+            {
+                case "ok": bg = Color.FromArgb(240, 253, 244); fg = Color.FromArgb(20, 83, 45); accent = UI.Ok; break;
+                case "info": bg = Color.FromArgb(239, 246, 255); fg = Color.FromArgb(30, 58, 138); accent = UI.Accent; break;
+                case "warn": bg = Color.FromArgb(255, 251, 235); fg = Color.FromArgb(120, 53, 15); accent = Color.FromArgb(245, 158, 11); break;
+                case "err": bg = Color.FromArgb(254, 242, 242); fg = Color.FromArgb(127, 29, 29); accent = UI.Err; break;
+                default: bg = Color.FromArgb(241, 245, 249); fg = UI.Ink; accent = Color.FromArgb(148, 163, 184); break;
+            }
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.Clear(Parent != null ? Parent.BackColor : UI.Bg);
+            UI.Smooth(g);
+            Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
+            using (GraphicsPath p = UI.Round(r, 14))
+            {
+                using (SolidBrush b = new SolidBrush(bg)) g.FillPath(b, p);
+                g.SetClip(p);
+                using (SolidBrush a = new SolidBrush(accent)) g.FillRectangle(a, 0, 0, 6, Height);
+                g.ResetClip();
+            }
+            using (Font tf = new Font("Segoe UI Semibold", 13F))
+                TextRenderer.DrawText(g, title, tf, new Point(24, 14), fg, TextFormatFlags.NoPadding);
+            using (Font bf = new Font("Segoe UI", 10F))
+                TextRenderer.DrawText(g, body, bf, new Rectangle(24, 46, Width - 44, Height - 56), fg,
+                    TextFormatFlags.WordBreak | TextFormatFlags.NoPadding | TextFormatFlags.Left | TextFormatFlags.Top);
+        }
+    }
+
     // ---------- main window ----------
     class MainForm : Form
     {
-        static readonly string[] StepNames = new string[]
+        static readonly string[] InstallSteps = new string[]
         {
-            "Mühit yoxlanılır",
-            "Git",
-            "Python",
-            "ToolHub yüklənir",
-            "Asılılıqlar və tənzimləmə"
+            "Mühit yoxlanılır", "Git", "Python", "ToolHub yüklənir", "Asılılıqlar və tənzimləmə"
         };
+        static readonly string[] UpdateSteps = new string[]
+        {
+            "GitHub ilə müqayisə", "Dəyişikliklər alınır", "Asılılıqlar və tənzimləmə"
+        };
+        static readonly float[] InstallTargets = new float[] { 4, 12, 30, 50, 55 };
+        static readonly float[] UpdateTargets = new float[] { 10, 35, 45 };
 
         readonly HeaderPanel header = new HeaderPanel();
         readonly Label lblDir = new Label();
@@ -293,15 +343,24 @@ namespace ToolhubSetup
         readonly SlimBar bar = new SlimBar();
         readonly Label lblStatus = new Label();
         readonly LinkLabel lnkLog = new LinkLabel();
+        readonly LinkLabel lnkRepair = new LinkLabel();
         readonly TextBox txtLog = new TextBox();
-        readonly Label card = new Label();
+        readonly InfoCard card = new InfoCard();
         readonly Label footer = new Label();
         readonly RoundButton btnMain = new RoundButton();
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
         readonly string logFile = Path.Combine(Path.GetTempPath(), "toolhub-setup.log");
 
+        readonly Dictionary<string, string> kv = new Dictionary<string, string>();
+        readonly List<string> reasons = new List<string>();
+        readonly List<string> files = new List<string>();
+
         Process proc;
-        bool running, finishedOk, failed, logVisible, doneMode;
+        bool running, logVisible, showRepair;
+        string view = "install";       // install | progress | done | status
+        string curAction = "Install";  // Install | Update | Fix | Status
+        string mainAction = "install"; // install | update | fix | recheck | retry | open | close | none
+        string lastCheckedDir = "";
         int stage = -1;
         float target;
 
@@ -325,6 +384,11 @@ namespace ToolhubSetup
 
             inputDir.SetBounds(30, 162, 450, 38);
             inputDir.Box.Text = DefaultDir();
+            inputDir.Box.Leave += delegate { if (!running) CheckStatus(false); };
+            inputDir.Box.KeyDown += delegate (object s, KeyEventArgs e)
+            {
+                if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; if (!running) CheckStatus(true); }
+            };
 
             btnBrowse.Text = "Seç...";
             btnBrowse.Fill = UI.Line;
@@ -333,23 +397,27 @@ namespace ToolhubSetup
             btnBrowse.SetBounds(490, 162, 120, 38);
             btnBrowse.Click += OnBrowse;
 
-            steps.Names = StepNames;
-            steps.States = new int[StepNames.Length];
-            steps.SetBounds(30, 218, 580, StepNames.Length * 34);
-
-            bar.SetBounds(30, 396, 580, 8);
+            SetSteps(InstallSteps);
+            steps.SetBounds(30, 218, 580, InstallSteps.Length * 34);
 
             lblStatus.ForeColor = UI.Muted;
             lblStatus.AutoEllipsis = true;
             lblStatus.Text = "Hazırdır. \"Quraşdır\" düyməsinə basın.";
-            lblStatus.SetBounds(30, 412, 580, 20);
 
             lnkLog.Text = "Ətraflı göstər";
             lnkLog.LinkColor = UI.Accent;
             lnkLog.ActiveLinkColor = UI.AccentDark;
             lnkLog.LinkBehavior = LinkBehavior.HoverUnderline;
-            lnkLog.SetBounds(30, 438, 200, 20);
+            lnkLog.AutoSize = false;
             lnkLog.LinkClicked += delegate { logVisible = !logVisible; ApplyLayout(); };
+
+            lnkRepair.Text = "Yenidən quraşdır (təmir)";
+            lnkRepair.LinkColor = UI.Accent;
+            lnkRepair.ActiveLinkColor = UI.AccentDark;
+            lnkRepair.LinkBehavior = LinkBehavior.HoverUnderline;
+            lnkRepair.AutoSize = false;
+            lnkRepair.Visible = false;
+            lnkRepair.LinkClicked += delegate { if (!running) StartRun("Install"); };
 
             txtLog.Multiline = true;
             txtLog.ReadOnly = true;
@@ -360,10 +428,6 @@ namespace ToolhubSetup
             txtLog.ForeColor = Color.FromArgb(203, 213, 225);
             txtLog.Visible = false;
 
-            card.BackColor = Color.FromArgb(240, 253, 244);
-            card.ForeColor = Color.FromArgb(20, 83, 45);
-            card.Padding = new Padding(16, 12, 16, 12);
-            card.Font = new Font("Segoe UI", 10F);
             card.Visible = false;
 
             footer.Text = "Said Gaziyev tərəfindən hazırlanıb";
@@ -373,46 +437,27 @@ namespace ToolhubSetup
             btnMain.Text = "Quraşdır";
             btnMain.Click += OnMainClick;
 
-            Controls.AddRange(new Control[] { header, lblDir, inputDir, btnBrowse, steps, bar, lblStatus, lnkLog, txtLog, card, footer, btnMain });
+            Controls.AddRange(new Control[] { header, lblDir, inputDir, btnBrowse, steps, bar, lblStatus, lnkLog, lnkRepair, txtLog, card, footer, btnMain });
             ApplyLayout();
 
             timer.Interval = 30;
             timer.Tick += OnTick;
             timer.Start();
             FormClosing += OnFormClosing;
+            Shown += delegate { CheckStatus(true); };
         }
 
-        // ---- layout ----
-        void ApplyLayout()
+        // ---- helpers ----
+        string CurDir() { return inputDir.Box.Text.Trim().TrimEnd('\\'); }
+
+        string Kv(string key) { string v; return kv.TryGetValue(key, out v) ? v : ""; }
+
+        void SetSteps(string[] names)
         {
-            int bottom;
-            if (doneMode)
-            {
-                bar.Visible = false; lblStatus.Visible = false; lnkLog.Visible = false; txtLog.Visible = false;
-                card.Visible = true;
-                card.SetBounds(30, 396, 580, 118);
-                bottom = 534;
-            }
-            else
-            {
-                card.Visible = false;
-                bar.Visible = true; lblStatus.Visible = true; lnkLog.Visible = true;
-                lnkLog.Text = logVisible ? "Ətraflı gizlət" : "Ətraflı göstər";
-                if (logVisible)
-                {
-                    txtLog.Visible = true;
-                    txtLog.SetBounds(30, 466, 580, 170);
-                    bottom = 656;
-                }
-                else
-                {
-                    txtLog.Visible = false;
-                    bottom = 474;
-                }
-            }
-            btnMain.SetBounds(430, bottom, 180, 46);
-            footer.SetBounds(30, bottom + 14, 380, 20);
-            ClientSize = new Size(640, bottom + 46 + 24);
+            steps.Names = names;
+            steps.States = new int[names.Length];
+            steps.Height = names.Length * 34;
+            steps.Invalidate();
         }
 
         static string DefaultDir()
@@ -425,20 +470,72 @@ namespace ToolhubSetup
             return dir;
         }
 
+        // ---- layout ----
+        void ApplyLayout()
+        {
+            int bottom;
+            bool status = view == "status";
+            steps.Visible = !status;
+            lnkRepair.Visible = status && showRepair;
+            if (status)
+            {
+                bar.Visible = false; lblStatus.Visible = false; lnkLog.Visible = false; txtLog.Visible = false;
+                card.Visible = true;
+                card.SetBounds(30, 218, 580, 196);
+                lnkRepair.SetBounds(30, 424, 300, 20);
+                bottom = 474;
+            }
+            else if (view == "done")
+            {
+                bar.Visible = false; lblStatus.Visible = false; lnkLog.Visible = false; txtLog.Visible = false;
+                int cy = steps.Bottom + 14;
+                card.Visible = true;
+                card.SetBounds(30, cy, 580, 118);
+                bottom = cy + 118 + 20;
+            }
+            else
+            {
+                card.Visible = false;
+                int sy = steps.Bottom + 14;
+                bar.Visible = true; lblStatus.Visible = true; lnkLog.Visible = true;
+                bar.SetBounds(30, sy, 580, 8);
+                lblStatus.SetBounds(30, sy + 16, 580, 20);
+                lnkLog.SetBounds(30, sy + 42, 200, 20);
+                lnkLog.Text = logVisible ? "Ətraflı gizlət" : "Ətraflı göstər";
+                if (logVisible)
+                {
+                    txtLog.Visible = true;
+                    txtLog.SetBounds(30, sy + 70, 580, 170);
+                    bottom = sy + 70 + 170 + 20;
+                }
+                else
+                {
+                    txtLog.Visible = false;
+                    bottom = sy + 78;
+                }
+            }
+            btnMain.SetBounds(430, bottom, 180, 46);
+            footer.SetBounds(30, bottom + 14, 380, 20);
+            ClientSize = new Size(640, bottom + 46 + 24);
+        }
+
         void OnBrowse(object sender, EventArgs e)
         {
             using (FolderBrowserDialog d = new FolderBrowserDialog())
             {
-                d.Description = "ToolHub üçün qovluq seçin (yolda boşluq olmasın)";
+                d.Description = "ToolHub qovluğunu seçin (artıq quraşdırılıbsa, onun özünü; yeni üçün üst qovluğu)";
                 if (d.ShowDialog(this) == DialogResult.OK)
-                    inputDir.Box.Text = Path.Combine(d.SelectedPath, "toolhub");
+                {
+                    inputDir.Box.Text = Directory.Exists(Path.Combine(d.SelectedPath, ".git"))
+                        ? d.SelectedPath : Path.Combine(d.SelectedPath, "toolhub");
+                    CheckStatus(true);
+                }
             }
         }
 
         // ---- animation ----
         void OnTick(object sender, EventArgs e)
         {
-            bool dirty = false;
             if (running)
             {
                 steps.Angle = (steps.Angle + 12) % 360;
@@ -447,25 +544,158 @@ namespace ToolhubSetup
             if (Math.Abs(bar.Value - target) > 0.05f)
             {
                 bar.Value += (target - bar.Value) * 0.07f;
-                dirty = true;
+                bar.Invalidate();
             }
-            if (dirty) bar.Invalidate();
+        }
+
+        // ---- views ----
+        void ShowInstallView()
+        {
+            view = "install";
+            curAction = "Install";
+            showRepair = false;
+            SetSteps(InstallSteps);
+            stage = -1;
+            target = 0;
+            bar.Value = 0;
+            lblStatus.ForeColor = UI.Muted;
+            lblStatus.Text = "Hazırdır. \"Quraşdır\" düyməsinə basın.";
+            mainAction = "install";
+            btnMain.Text = "Quraşdır";
+            btnMain.Enabled = true;
+            ApplyLayout();
+        }
+
+        // ---- status check (is an existing checkout up to date?) ----
+        void CheckStatus(bool force)
+        {
+            if (running) return;
+            string dir = CurDir();
+            if (!force && string.Equals(dir, lastCheckedDir, StringComparison.OrdinalIgnoreCase)) return;
+            lastCheckedDir = dir;
+            if (dir.Length == 0 || !Directory.Exists(Path.Combine(dir, ".git")))
+            {
+                ShowInstallView();
+                return;
+            }
+            curAction = "Status";
+            view = "status";
+            showRepair = false;
+            mainAction = "none";
+            btnMain.Text = "Yoxlanılır...";
+            btnMain.Enabled = false;
+            card.Set("gray", "Versiya yoxlanılır...", "GitHub ilə müqayisə edilir. Bir neçə saniyə çəkə bilər.");
+            ApplyLayout();
+            kv.Clear(); reasons.Clear(); files.Clear();
+            RunPs("Status", dir, OnStatusDone);
+        }
+
+        string InstallerNote(string dir)
+        {
+            try
+            {
+                string repoExe = Path.Combine(dir, "installer\\ToolhubSetup.exe");
+                string me = Application.ExecutablePath;
+                if (!File.Exists(repoExe) || string.Equals(Path.GetFullPath(repoExe), Path.GetFullPath(me), StringComparison.OrdinalIgnoreCase))
+                    return "";
+                using (SHA256 sha = SHA256.Create())
+                {
+                    string a = BitConverter.ToString(sha.ComputeHash(File.ReadAllBytes(repoExe)));
+                    string b = BitConverter.ToString(sha.ComputeHash(File.ReadAllBytes(me)));
+                    if (a != b) return "\nQuraşdırıcının daha yeni versiyası var: installer\\ToolhubSetup.exe";
+                }
+            }
+            catch { }
+            return "";
+        }
+
+        void OnStatusDone(int code)
+        {
+            running = false;
+            btnMain.Enabled = true;
+            btnBrowse.Enabled = true;
+            inputDir.Box.Enabled = true;
+            inputDir.Invalidate();
+            string state = Kv("STATE");
+            string dir = CurDir();
+            string version = Kv("LOCAL") + "  •  " + Kv("DATE");
+            showRepair = false;
+            if (code != 0 || state.Length == 0)
+            {
+                card.Set("err", "Yoxlama alınmadı", "Versiya yoxlanıla bilmədi (PowerShell xətası). Jurnal: " + logFile);
+                mainAction = "recheck"; btnMain.Text = "Yenidən yoxla";
+            }
+            else if (state == "missing")
+            {
+                ShowInstallView();
+                return;
+            }
+            else if (state == "uptodate")
+            {
+                string body = "Commit: " + Kv("LOCAL") + "  •  " + Kv("DATE") + "\nSon dəyişiklik: " + Kv("SUBJECT") +
+                              "\n\nHeç bir yeniləmə lazım deyil.";
+                if (Kv("PIN") == "1") body += "\nQeyd: avtomatik yeniləmə söndürülüb (.no-autoupdate faylı).";
+                body += InstallerNote(dir);
+                card.Set("ok", "Ən son versiyadır", body);
+                mainAction = "close"; btnMain.Text = "Bağla";
+                showRepair = true;
+            }
+            else if (state == "behind")
+            {
+                card.Set("info", "Yeni versiya var",
+                    Kv("BEHIND") + " yeni dəyişiklik gəlir.\nSon dəyişiklik: " + Kv("SUBJECT") + "\nYeni: " + Kv("REMOTE") + "  •  " + Kv("DATE") +
+                    "\nİndiki: " + Kv("LOCAL") + "\n\n\"Yenilə\" düyməsi dəyişiklikləri yükləyəcək və lazım olan quraşdırmanı edəcək." + InstallerNote(dir));
+                mainAction = "update"; btnMain.Text = "Yenilə";
+            }
+            else if (state == "blocked")
+            {
+                StringBuilder sb = new StringBuilder();
+                bool fixable = true;
+                foreach (string r in reasons)
+                {
+                    if (r == "dirty")
+                    {
+                        string list = string.Join(", ", files.GetRange(0, Math.Min(4, files.Count)).ToArray());
+                        if (files.Count > 4) list += " (+" + (files.Count - 4) + ")";
+                        sb.AppendLine("•  Lokal dəyişikliklər yeniləmə ilə toqquşur: " + list + ". Düzəlt: bunlar git stash ilə kənara qoyulur, heç nə silinmir.");
+                    }
+                    else if (r == "branch")
+                        sb.AppendLine("•  Repo '" + Kv("BRANCH") + "' branch-ındadır, 'main' lazımdır. Düzəlt: main-ə keçir.");
+                    else if (r == "pin")
+                        sb.AppendLine("•  Avtomatik yeniləmə söndürülüb (.no-autoupdate). Düzəlt: faylı silir.");
+                    else if (r == "diverged")
+                    {
+                        fixable = false;
+                        sb.AppendLine("•  Lokal commit-lər var, main ilə ayrılıb. Avtomatik həll olunmur, əl ilə həll lazımdır.");
+                    }
+                }
+                card.Set("warn", "Yeniləmə bloklanıb", sb.ToString().TrimEnd());
+                if (fixable) { mainAction = "fix"; btnMain.Text = "Düzəlt və yenilə"; }
+                else { mainAction = "recheck"; btnMain.Text = "Yenidən yoxla"; }
+            }
+            else if (state == "offline")
+            {
+                card.Set("err", "GitHub-a qoşulmaq olmur",
+                    "VPN-i və internet bağlantısını yoxlayın, sonra yenidən yoxlayın.\nLokal versiya: " + version);
+                mainAction = "recheck"; btnMain.Text = "Yenidən yoxla";
+            }
+            else
+            {
+                card.Set("err", "Naməlum vəziyyət", state);
+                mainAction = "recheck"; btnMain.Text = "Yenidən yoxla";
+            }
+            ApplyLayout();
         }
 
         // ---- steps / progress ----
         void SetStage(int s, string text)
         {
+            float[] targets = curAction == "Install" ? InstallTargets : UpdateTargets;
             if (s > stage) stage = s;
+            if (stage >= steps.States.Length) stage = steps.States.Length - 1;
             for (int i = 0; i < steps.States.Length; i++)
                 steps.States[i] = i < stage ? 2 : (i == stage ? 1 : 0);
-            switch (stage)
-            {
-                case 0: target = 4; break;
-                case 1: target = 12; break;
-                case 2: target = 30; break;
-                case 3: target = 50; break;
-                default: target = 55; break;
-            }
+            target = targets[Math.Min(stage, targets.Length - 1)];
             lblStatus.ForeColor = UI.Muted;
             lblStatus.Text = text;
             steps.Invalidate();
@@ -473,50 +703,86 @@ namespace ToolhubSetup
 
         void Track(string line)
         {
+            bool install = curAction == "Install";
             if (line.StartsWith("== "))
             {
                 string t = line.Substring(3);
-                if (t.StartsWith("Checking")) SetStage(0, "Mühit yoxlanılır...");
-                else if (t.StartsWith("Installing portable Git")) SetStage(1, "Git quraşdırılır...");
-                else if (t.StartsWith("Installing Python")) SetStage(2, "Python quraşdırılır... bir neçə dəqiqə çəkə bilər");
-                else if (t.StartsWith("Cloning") || t.StartsWith("Repo already")) SetStage(3, "ToolHub yüklənir... (GitHub girişi brauzerdə açıla bilər)");
-                else if (t.StartsWith("Running setup.bat")) SetStage(4, "Asılılıqlar quraşdırılır...");
+                if (install)
+                {
+                    if (t.StartsWith("Checking")) SetStage(0, "Mühit yoxlanılır...");
+                    else if (t.StartsWith("Installing portable Git")) SetStage(1, "Git quraşdırılır...");
+                    else if (t.StartsWith("Installing Python")) SetStage(2, "Python quraşdırılır... bir neçə dəqiqə çəkə bilər");
+                    else if (t.StartsWith("Cloning") || t.StartsWith("Repo already")) SetStage(3, "ToolHub yüklənir... (GitHub girişi brauzerdə açıla bilər)");
+                    else if (t.StartsWith("Running setup.bat")) SetStage(4, "Asılılıqlar quraşdırılır...");
+                }
+                else
+                {
+                    if (t.StartsWith("Fetching")) SetStage(0, "GitHub ilə müqayisə edilir...");
+                    else if (t.StartsWith("Updating")) SetStage(1, "Dəyişikliklər yüklənir...");
+                    else if (t.StartsWith("Running setup.bat")) SetStage(2, "Asılılıqlar yoxlanılır...");
+                }
             }
-            else if (stage == 4 && line.StartsWith("[") && line.IndexOf('/') > 0 && line.IndexOf('/') < line.IndexOf(']'))
+            else if (stage == (install ? 4 : 2) && line.StartsWith("[") && line.IndexOf(']') > 0 && line.IndexOf('/') > 0 && line.IndexOf('/') < line.IndexOf(']'))
             {
                 int n, m;
                 int slash = line.IndexOf('/');
                 int close = line.IndexOf(']');
+                float[] targets = install ? InstallTargets : UpdateTargets;
+                float baseV = targets[targets.Length - 1];
                 if (int.TryParse(line.Substring(1, slash - 1), out n) && int.TryParse(line.Substring(slash + 1, close - slash - 1), out m) && m > 0)
-                    target = 55 + 42f * n / m;
+                    target = baseV + (97 - baseV) * n / m;
                 lblStatus.Text = line;
             }
         }
 
-        // ---- run ----
+        // ---- running bootstrap.ps1 ----
         void OnMainClick(object sender, EventArgs e)
         {
-            if (finishedOk)
+            switch (mainAction)
             {
-                try { Process.Start("explorer.exe", "\"" + inputDir.Box.Text.Trim().TrimEnd('\\') + "\""); } catch { }
-                return;
+                case "install": StartRun("Install"); break;
+                case "update": StartRun("Update"); break;
+                case "fix": StartRun("Fix"); break;
+                case "retry": StartRun(curAction); break;
+                case "recheck": CheckStatus(true); break;
+                case "close": Close(); break;
+                case "open":
+                    try { Process.Start("explorer.exe", "\"" + CurDir() + "\""); } catch { }
+                    break;
             }
-            Start();
         }
 
-        void Start()
+        void StartRun(string action)
         {
-            string dir = inputDir.Box.Text.Trim().TrimEnd('\\');
+            string dir = CurDir();
             if (dir.Length == 0)
             {
                 MessageBox.Show(this, "Qovluq yolunu yazın.", "ToolHub", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
-            if (dir.IndexOf(' ') >= 0 &&
+            if (action == "Install" && dir.IndexOf(' ') >= 0 &&
                 MessageBox.Show(this, "Yolda boşluq var. OCM agent belə yolda işləməyə bilər. Yenə də davam edilsin?",
                     "ToolHub", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                 return;
 
+            curAction = action;
+            view = "progress";
+            showRepair = false;
+            SetSteps(action == "Install" ? InstallSteps : UpdateSteps);
+            stage = -1;
+            bar.Value = 0;
+            target = 2;
+            steps.States[0] = 1;
+            kv.Clear(); reasons.Clear(); files.Clear();
+            txtLog.Clear();
+            lblStatus.ForeColor = UI.Muted;
+            lblStatus.Text = action == "Install" ? "Quraşdırma başladı..." : "Yeniləmə başladı...";
+            ApplyLayout();
+            RunPs(action, dir, Done);
+        }
+
+        void RunPs(string action, string dir, Action<int> onDone)
+        {
             string ps1 = Path.Combine(Path.GetTempPath(), "toolhub-bootstrap.ps1");
             try
             {
@@ -531,26 +797,16 @@ namespace ToolhubSetup
                 return;
             }
 
-            Encoding oem = Encoding.GetEncoding(System.Globalization.CultureInfo.CurrentCulture.TextInfo.OEMCodePage);
             ProcessStartInfo psi = new ProcessStartInfo("powershell.exe",
-                "-NoProfile -ExecutionPolicy Bypass -File \"" + ps1 + "\" -Dir \"" + dir + "\"");
+                "-NoProfile -ExecutionPolicy Bypass -File \"" + ps1 + "\" -Action " + action + " -Dir \"" + dir + "\"");
             psi.UseShellExecute = false;
             psi.CreateNoWindow = true;
             psi.RedirectStandardOutput = true;
             psi.RedirectStandardError = true;
             psi.RedirectStandardInput = true;
-            psi.StandardOutputEncoding = oem;
-            psi.StandardErrorEncoding = oem;
+            psi.StandardOutputEncoding = new UTF8Encoding(false);
+            psi.StandardErrorEncoding = new UTF8Encoding(false);
             psi.EnvironmentVariables["TOOLHUB_NOPAUSE"] = "1";
-
-            txtLog.Clear();
-            failed = false;
-            stage = -1;
-            bar.Value = 0;
-            target = 2;
-            for (int i = 0; i < steps.States.Length; i++) steps.States[i] = 0;
-            steps.States[0] = 1;
-            steps.Invalidate();
 
             Process p = new Process();
             p.StartInfo = psi;
@@ -571,14 +827,12 @@ namespace ToolhubSetup
             proc = p;
             running = true;
             SetBusy(true);
-            lblStatus.ForeColor = UI.Muted;
-            lblStatus.Text = "Quraşdırma başladı...";
 
             Thread t = new Thread(delegate ()
             {
                 p.WaitForExit();
                 int code = p.ExitCode;
-                try { BeginInvoke(new Action(delegate { Done(code); })); } catch { }
+                try { BeginInvoke(new Action(delegate { onDone(code); })); } catch { }
             });
             t.IsBackground = true;
             t.Start();
@@ -593,6 +847,19 @@ namespace ToolhubSetup
             {
                 BeginInvoke(new Action(delegate
                 {
+                    if (line.StartsWith("@@"))
+                    {
+                        int eq = line.IndexOf('=');
+                        if (eq > 2)
+                        {
+                            string k = line.Substring(2, eq - 2), v = line.Substring(eq + 1);
+                            if (k == "REASON") reasons.Add(v);
+                            else if (k == "FILE") files.Add(v);
+                            else kv[k] = v;
+                        }
+                        return;
+                    }
+                    if (curAction == "Status") return;
                     txtLog.AppendText(line + Environment.NewLine);
                     Track(line);
                 }));
@@ -604,40 +871,54 @@ namespace ToolhubSetup
         {
             running = false;
             SetBusy(false);
+            bool install = curAction == "Install";
             if (code == 0)
             {
-                finishedOk = true;
                 for (int i = 0; i < steps.States.Length; i++) steps.States[i] = 2;
                 steps.Invalidate();
                 target = 100;
                 bar.Value = 100;
-                doneMode = true;
-                card.Text = "Hazırdır! ToolHub quraşdırıldı.\n\n" +
-                            "1.  src\\secrets.env faylını öz məlumatlarınızla doldurun (Notepad açılıb).\n" +
-                            "2.  Kiro-da File > Open Folder ilə ToolHub qovluğunu açın.\n" +
-                            "3.  Kiro-nu yenidən başladın.";
+                view = "done";
+                if (install)
+                {
+                    card.Set("ok", "Hazırdır! ToolHub quraşdırıldı.",
+                        "1.  src\\secrets.env faylını öz məlumatlarınızla doldurun (Notepad açılıb).\n" +
+                        "2.  Kiro-da File > Open Folder ilə ToolHub qovluğunu açın.\n" +
+                        "3.  Kiro-nu yenidən başladın.");
+                }
+                else
+                {
+                    string body = "Versiya: " + Kv("NEW") + ". Kiro-nu yenidən başladın ki, yeni versiya yüklənsin.";
+                    if (Kv("STASHED") == "1")
+                        body += "\n\nLokal dəyişikliklər itmədi, git stash-da saxlanıldı (geri qaytarmaq: git stash pop).";
+                    card.Set("ok", "Yeniləndi!", body);
+                }
+                mainAction = "open";
                 btnMain.Text = "Qovluğu aç";
-                ApplyLayout();
             }
             else
             {
-                failed = true;
                 int s = stage < 0 ? 0 : stage;
                 for (int i = 0; i < steps.States.Length; i++)
                     steps.States[i] = i < s ? 2 : (i == s ? 3 : 0);
                 steps.Invalidate();
                 lblStatus.ForeColor = UI.Err;
                 lblStatus.Text = "Xəta (kod " + code + "). VPN və GitHub girişini yoxlayın. Jurnal: " + logFile;
-                btnMain.Text = "Yenidən cəhd et";
+                if (install) { mainAction = "retry"; btnMain.Text = "Yenidən cəhd et"; }
+                else
+                {
+                    // re-run the check: it explains exactly what blocks the update
+                    mainAction = "recheck"; btnMain.Text = "Səbəbi yoxla";
+                }
                 logVisible = true;
-                ApplyLayout();
             }
+            ApplyLayout();
         }
 
         void SetBusy(bool busy)
         {
             btnMain.Enabled = !busy;
-            btnMain.Text = busy ? "Quraşdırılır..." : "Quraşdır";
+            if (busy && curAction != "Status") btnMain.Text = curAction == "Install" ? "Quraşdırılır..." : "Yenilənir...";
             btnBrowse.Enabled = !busy;
             inputDir.Box.Enabled = !busy;
             inputDir.Invalidate();
@@ -646,7 +927,12 @@ namespace ToolhubSetup
         void OnFormClosing(object sender, FormClosingEventArgs e)
         {
             if (!running) return;
-            if (MessageBox.Show(this, "Quraşdırma davam edir. Dayandırılsın?", "ToolHub",
+            if (curAction == "Status")
+            {
+                try { Process.Start(new ProcessStartInfo("taskkill", "/T /F /PID " + proc.Id) { CreateNoWindow = true, UseShellExecute = false }); } catch { }
+                return;
+            }
+            if (MessageBox.Show(this, "Əməliyyat davam edir. Dayandırılsın?", "ToolHub",
                     MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
             {
                 e.Cancel = true;

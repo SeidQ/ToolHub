@@ -85,7 +85,15 @@ repo), open `installer/ToolhubSetup.exe` in the repo, click the download icon, r
 `installer\build.ps1` after changing `bootstrap.ps1` (Windows ships the compiler, nothing to install).
 The exe is unsigned: if SmartScreen warns, choose *More info > Run anyway*.
 
-**Without the exe:** open https://github.com/SeidQ/toolhub, click **Code > Download ZIP**, extract it
+**Updating an existing install with the exe:** run `ToolhubSetup.exe` on a PC that already has ToolHub.
+It compares the checkout with `origin/main` and shows one of: *up to date* (does nothing), *new version*
+(**Yenilə** pulls and runs `setup.bat`), or *update blocked*. Blocking causes are listed: local edits that
+collide with incoming changes, a branch other than `main`, `.no-autoupdate`, local commits that diverged
+from `main`, or no access to GitHub. **Düzəlt və yenilə** stashes local edits (`git stash`, nothing is
+deleted), switches to `main`, removes `.no-autoupdate` and updates. If the exe in the repo is newer than the
+one you run, the card says so. The same logic is in `bootstrap.ps1 -Action Status|Update|Fix`.
+
+**Without the exe:** open https://github.com/SeidQ/ToolHub, click **Code > Download ZIP**, extract it
 anywhere (a temporary folder is fine) and double-click `bootstrap.bat`. It installs portable Git (`%USERPROFILE%\tools\git`) and Python 3.12 (per-user), clones
 the repo to `%USERPROFILE%\Projects\toolhub` (or `C:\toolhub` if your profile path has spaces) and runs
 `setup.bat`. Node.js is downloaded portably by `setup.bat` when needed. GitHub sign-in opens in the
@@ -94,7 +102,7 @@ browser during the clone. `bootstrap.ps1 -CheckOnly` only reports what is instal
 If Git is already installed:
 
 ```powershell
-git clone https://github.com/SeidQ/toolhub.git C:\Users\<you>\Projects\toolhub
+git clone https://github.com/SeidQ/ToolHub.git C:\Users\<you>\Projects\toolhub
 cd C:\Users\<you>\Projects\toolhub
 setup.bat
 ```

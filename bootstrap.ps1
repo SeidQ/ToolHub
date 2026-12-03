@@ -1,4 +1,4 @@
-# toolhub bootstrap: installs Git and Python 3.11+ for the CURRENT USER (no admin rights), clones the repo and runs setup.bat.
+# ToolHub bootstrap: installs Git and Python 3.11+ for the CURRENT USER (no admin rights), clones the repo and runs setup.bat.
 # Node.js is handled later by setup.bat (scripts\setup_teams.py downloads a portable copy when needed).
 # Safe to run again: anything already installed is detected and skipped.
 #
@@ -6,15 +6,22 @@
 #   Inside the repo:    setup.bat calls this script itself when Python is missing.
 #
 # Switches: -CheckOnly (only report what is installed), -PrereqsOnly (install Git/Python, no clone, no setup.bat)
+# -Action (used by ToolhubSetup.exe on an existing checkout):
+#   Install (default)  full install / repair
+#   Status             compare with origin/main and print machine-readable "@@KEY=value" lines, changes nothing
+#   Update             git pull --ff-only, then setup.bat
+#   Fix                like Update, but first stashes local changes, switches to main and removes .no-autoupdate
 param(
-    [string]$RepoUrl = 'https://github.com/SeidQ/toolhub.git',
+    [string]$RepoUrl = 'https://github.com/SeidQ/ToolHub.git',
     [string]$Dir = '',
+    [ValidateSet('Install', 'Status', 'Update', 'Fix')][string]$Action = 'Install',
     [switch]$PrereqsOnly,
     [switch]$CheckOnly
 )
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch {}
 try { [Net.WebRequest]::DefaultWebProxy.Credentials = [Net.CredentialCache]::DefaultCredentials } catch {}
 
@@ -125,6 +132,115 @@ function Install-Python {
     Say "Python installed: $($found.Exe) ($($found.Version))"
 }
 
+# ---------- repo actions (Status / Update / Fix) ----------
+function Get-DefaultDir {
+    $d = Join-Path $env:USERPROFILE 'Projects\toolhub'
+    if ($d -match '\s') { $d = Join-Path $env:SystemDrive 'toolhub' }   # OCM agent needs a path without spaces
+    return $d
+}
+
+function Kv([string]$k, $v) { Write-Output "@@$k=$v" }
+
+function Test-Proxy {
+    try {
+        $c = New-Object Net.Sockets.TcpClient
+        $ok = $c.ConnectAsync('10.0.139.95', 8080).Wait(1000)
+        $c.Close()
+        return $ok
+    } catch { return $false }
+}
+
+# Local git call in the repo; output lines are returned, errors are ignored (check $LASTEXITCODE).
+function G {
+    $ErrorActionPreference = 'Continue'
+    & (Get-GitExe) -C $script:RepoDir @args 2>$null
+}
+
+# Network git call. Direct first, then through the corporate proxy (Windows login) when it answers.
+function Invoke-GitNet([string[]]$gitArgs) {
+    $ErrorActionPreference = 'Continue'
+    $git = Get-GitExe
+    $out = & $git -C $script:RepoDir -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=20 @gitArgs 2>&1
+    $script:GitOut = ($out | Out-String).Trim()
+    if ($LASTEXITCODE -eq 0) { return $true }
+    if (Test-Proxy) {
+        $out = & $git -C $script:RepoDir -c http.proxy=http://:@10.0.139.95:8080 -c http.proxyAuthMethod=ntlm -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=20 @gitArgs 2>&1
+        $script:GitOut = ($out | Out-String).Trim()
+        return ($LASTEXITCODE -eq 0)
+    }
+    return $false
+}
+
+function First($x) { return (@($x) | Select-Object -First 1) }
+
+function Get-RepoStatus {
+    if (-not (Test-Path (Join-Path $script:RepoDir '.git'))) { Kv 'STATE' 'missing'; return }
+    $online = Invoke-GitNet @('fetch', 'origin', '--quiet')
+    $branch  = First (G rev-parse --abbrev-ref HEAD)
+    $local   = First (G rev-parse --short HEAD)
+    $remote  = First (G rev-parse --short origin/main)
+    $behind  = [int](First (G rev-list --count HEAD..origin/main))
+    $ahead   = [int](First (G rev-list --count origin/main..HEAD))
+    $date    = First (G log -1 '--format=%cd' '--date=format:%d.%m.%Y %H:%M' origin/main)
+    $subject = First (G log -1 '--format=%s' origin/main)
+    Kv 'BRANCH' $branch; Kv 'LOCAL' $local; Kv 'REMOTE' $remote; Kv 'BEHIND' $behind
+    Kv 'DATE' $date; Kv 'SUBJECT' $subject
+    $pin = Test-Path (Join-Path $script:RepoDir '.no-autoupdate')
+    if ($pin) { Kv 'PIN' 1 }
+    if (-not $online) { Kv 'STATE' 'offline'; return }
+    if ($behind -eq 0 -and $branch -eq 'main') { Kv 'STATE' 'uptodate'; return }
+
+    $reasons = @()
+    if ($branch -ne 'main') { $reasons += 'branch' }
+    # only local edits that collide with incoming changes block a pull
+    $dirty = @(G status --porcelain --untracked-files=no | ForEach-Object { $_.Substring(3).Trim('"') })
+    $incoming = @(G diff --name-only HEAD origin/main)
+    $overlap = @($dirty | Where-Object { $incoming -contains $_ })
+    if ($overlap.Count -gt 0) { $reasons += 'dirty'; $overlap | ForEach-Object { Kv 'FILE' $_ } }
+    if ($ahead -gt 0 -and $behind -gt 0 -and $branch -eq 'main') { $reasons += 'diverged' }
+    if ($pin -and $behind -gt 0) { $reasons += 'pin' }
+    $reasons | ForEach-Object { Kv 'REASON' $_ }
+    if ($reasons.Count -gt 0) { Kv 'STATE' 'blocked' } else { Kv 'STATE' 'behind' }
+}
+
+function Invoke-RepoUpdate([bool]$Fix) {
+    Step 'Fetching changes'
+    if (-not (Invoke-GitNet @('fetch', 'origin'))) { throw "Cannot reach GitHub (check VPN / internet).`n$script:GitOut" }
+    if ($Fix) {
+        $dirty = @(G status --porcelain --untracked-files=no)
+        if ($dirty.Count -gt 0) {
+            Say 'Local changes -> git stash'
+            $null = G stash push -m "ToolHub auto-stash $(Get-Date -Format 'yyyy-MM-dd HH:mm')"
+            if ($LASTEXITCODE -ne 0) { throw 'git stash failed' }
+            Kv 'STASHED' 1
+        }
+        if ((First (G rev-parse --abbrev-ref HEAD)) -ne 'main') {
+            Say 'Switching to main'
+            $null = G checkout main
+            if ($LASTEXITCODE -ne 0) { throw 'git checkout main failed' }
+        }
+        $pinFile = Join-Path $script:RepoDir '.no-autoupdate'
+        if (Test-Path $pinFile) { Remove-Item $pinFile -Force; Say 'Removed .no-autoupdate' }
+    }
+    Step 'Updating'
+    if (-not (Invoke-GitNet @('pull', '--ff-only'))) { throw "git pull failed:`n$script:GitOut" }
+    Kv 'NEW' (First (G rev-parse --short HEAD))
+    Step 'Running setup.bat'
+    Push-Location $script:RepoDir
+    try { & cmd.exe /c 'setup.bat' } finally { Pop-Location }
+    if ($LASTEXITCODE -ne 0) { throw "setup.bat failed (exit $LASTEXITCODE)" }
+}
+
+if ($Action -ne 'Install') {
+    $script:RepoDir = if ($Dir) { $Dir } else { Get-DefaultDir }
+    if (-not (Get-GitExe)) { Update-SessionPath }
+    if (-not (Get-GitExe)) { throw 'Git not found. Run the full install first.' }
+    if ($Action -eq 'Status') { Get-RepoStatus }
+    elseif ($Action -eq 'Update') { Invoke-RepoUpdate $false }
+    else { Invoke-RepoUpdate $true }
+    return
+}
+
 # ---------- main ----------
 Step 'Checking prerequisites'
 Update-SessionPath
@@ -144,10 +260,7 @@ $repo = $null
 # Only a real git checkout counts. A downloaded ZIP has no .git (auto-update would not work), so it is cloned properly below.
 if ((Test-Path (Join-Path $PSScriptRoot 'setup.bat')) -and (Test-Path (Join-Path $PSScriptRoot '.git'))) { $repo = $PSScriptRoot }
 if (-not $repo) {
-    if (-not $Dir) {
-        $Dir = Join-Path $env:USERPROFILE 'Projects\toolhub'
-        if ($Dir -match '\s') { $Dir = Join-Path $env:SystemDrive 'toolhub' }   # OCM agent needs a path without spaces
-    }
+    if (-not $Dir) { $Dir = Get-DefaultDir }
     if (Test-Path (Join-Path $Dir '.git')) {
         Step "Repo already cloned: $Dir"
     } else {
