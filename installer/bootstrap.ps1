@@ -12,10 +12,12 @@
 #   Status             compare with origin/main and print machine-readable "@@KEY=value" lines, changes nothing
 #   Update             git pull --ff-only, then setup.bat
 #   Fix                like Update, but first stashes local changes, switches to main and removes .no-autoupdate
+#   SignIn             git fetch with the Git Credential Manager allowed to open the GitHub sign-in (private repo)
+# Status never opens a sign-in window (GCM_INTERACTIVE=never): it reports STATE=auth instead.
 param(
     [string]$RepoUrl = 'https://github.com/SeidQ/ToolHub.git',
     [string]$Dir = '',
-    [ValidateSet('Install', 'Status', 'Update', 'Fix')][string]$Action = 'Install',
+    [ValidateSet('Install', 'Status', 'Update', 'Fix', 'SignIn')][string]$Action = 'Install',
     [switch]$PrereqsOnly,
     [switch]$CheckOnly
 )
@@ -157,6 +159,11 @@ function G {
     & (Get-GitExe) -C $script:RepoDir @args 2>$null
 }
 
+# GitHub refused us (private repo, no sign-in or no access) as opposed to a network problem.
+function Test-AuthError([string]$text) {
+    return $text -match 'Authentication failed|Repository not found|could not read Username|terminal prompts disabled|Invalid username or password|returned error: 40[13]|Permission denied|denied to'
+}
+
 # Network git call. Direct first, then through the corporate proxy (Windows login) when it answers.
 function Invoke-GitNet([string[]]$gitArgs) {
     $ErrorActionPreference = 'Continue'
@@ -197,7 +204,10 @@ function Get-RepoStatus {
     Kv 'DATE' $date; Kv 'SUBJECT' $subject
     $pin = Test-Path (Join-Path $script:RepoDir '.no-autoupdate')
     if ($pin) { Kv 'PIN' 1 }
-    if (-not $online) { Kv 'STATE' 'offline'; return }
+    if (-not $online) {
+        if (Test-AuthError $script:GitOut) { Kv 'STATE' 'auth' } else { Kv 'STATE' 'offline' }
+        return
+    }
     if ($behind -eq 0 -and $branch -eq 'main') { Kv 'STATE' 'uptodate'; return }
 
     $reasons = @()
@@ -218,7 +228,10 @@ function Get-RepoStatus {
 
 function Invoke-RepoUpdate([bool]$Fix) {
     Step 'Fetching changes'
-    if (-not (Invoke-GitNet @('fetch', 'origin'))) { throw "Cannot reach GitHub (check VPN / internet).`n$script:GitOut" }
+    if (-not (Invoke-GitNet @('fetch', 'origin'))) {
+        if (Test-AuthError $script:GitOut) { throw "GitHub sign-in needed or no access to the repository.`n$script:GitOut" }
+        throw "Cannot reach GitHub (check VPN / internet).`n$script:GitOut"
+    }
     if ($Fix) {
         $dirty = @(G status --porcelain --untracked-files=no)
         if ($dirty.Count -gt 0) {
@@ -262,7 +275,20 @@ if ($Action -ne 'Install') {
     $script:RepoDir = if ($Dir) { $Dir } else { Get-DefaultDir }
     if (-not (Get-GitExe)) { Update-SessionPath }
     if (-not (Get-GitExe)) { throw 'Git not found. Run the full install first.' }
-    if ($Action -eq 'Status') { Get-RepoStatus }
+    $env:GIT_TERMINAL_PROMPT = '0'   # never wait for a typed password (no console here)
+    if ($Action -eq 'Status') {
+        $env:GCM_INTERACTIVE = 'never'   # a status check must not open a sign-in window
+        Get-RepoStatus
+    }
+    elseif ($Action -eq 'SignIn') {
+        $env:GCM_INTERACTIVE = 'auto'
+        Step 'Signing in to GitHub (a browser window opens)'
+        if (Invoke-GitNet @('fetch', 'origin')) { Kv 'SIGNIN' 'ok' }
+        else {
+            Kv 'SIGNIN' $(if (Test-AuthError $script:GitOut) { 'denied' } else { 'offline' })
+            Say $script:GitOut
+        }
+    }
     elseif ($Action -eq 'Update') { Invoke-RepoUpdate $false }
     else { Invoke-RepoUpdate $true }
     return

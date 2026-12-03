@@ -103,6 +103,18 @@ diverged from `main`, or no access to GitHub. **Fix and update** stashes local e
 is deleted), switches to `main`, removes `.no-autoupdate` and updates. If the exe in the repo is newer than
 the one you run, the card says so.
 
+**Credentials:** after the install the exe asks for the Portal, TFS, TestRail and OCM logins and writes
+them to `src\secrets.env` (only these keys; other lines stay). Change them later with **Edit credentials**.
+
+**Private repo / GitHub sign-in:** every user needs a GitHub account added to the repo (Collaborator,
+Read). The first clone opens the GitHub sign-in in the browser (Git Credential Manager) and stores it in
+Windows Credential Manager; later pulls are silent. `run.bat` never opens a sign-in window
+(`GCM_INTERACTIVE=never`): without a stored sign-in auto-update just stops, and `ToolHubSetup.exe` shows
+**Sign in to GitHub** to fix it with one click.
+
+**Demo:** `ToolHubSetup.exe --demo` plays every screen (install, update, blocked, sign-in, credentials)
+with fake data. Nothing is run, written or changed.
+
 **Without the exe:** download the repo ZIP (**Code > Download ZIP**), extract it anywhere and run
 `installer\bootstrap.bat`; it does the same as the exe. `installer\bootstrap.ps1 -CheckOnly` only reports
 what is installed; `-Action Status|Update|Fix` is the update logic the exe uses.

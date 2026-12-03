@@ -35,7 +35,18 @@ namespace ToolhubSetup
                 if (string.Equals(a, "--demo", StringComparison.OrdinalIgnoreCase) || string.Equals(a, "/demo", StringComparison.OrdinalIgnoreCase))
                     demo = true;
                 else if (a.StartsWith("--page=", StringComparison.OrdinalIgnoreCase))
-                    page = a.Substring(7);   // demo only: open a page directly (creds | behind | blocked | uptodate)
+                    page = a.Substring(7);   // demo only: open a page directly (creds | behind | blocked | auth | uptodate)
+                else if (a.StartsWith("--selftest-secrets=", StringComparison.OrdinalIgnoreCase))
+                {
+                    // developer check of the secrets.env writer on a scratch folder; no window
+                    Dictionary<string, string> v = new Dictionary<string, string>();
+                    v["PORTAL_USER"] = "test.user"; v["PORTAL_PASS"] = "p@ss=word";
+                    v["TFS_USER"] = "tfsuser"; v["TFS_PASSWORD"] = "x";
+                    v["TESTRAIL_USER"] = "a@b.c"; v["TESTRAIL_API_KEY"] = "KEY123";
+                    v["OCM_USERNAME"] = "ocm"; v["OCM_PASSWORD"] = "y"; v["OCM_TEST_NUMBERS"] = "0000000, 1111111";
+                    MainForm.WriteSecrets(a.Substring(19), v);
+                    return;
+                }
             }
             MainForm f = new MainForm(demo);
             if (demo) f.StartPage = page;
@@ -542,7 +553,7 @@ namespace ToolhubSetup
             demoBar.WrapContents = false;
             demoBar.BackColor = UI.Bg;
             Label l = new Label();
-            l.Text = "Demo: nothing is run or saved. Scenario:";
+            l.Text = "Demo, nothing is changed. Scenario:";
             l.AutoSize = true;
             l.ForeColor = Color.FromArgb(180, 83, 9);
             l.Margin = new Padding(0, 4, 6, 0);
@@ -550,7 +561,8 @@ namespace ToolhubSetup
             string[][] sc = new string[][]
             {
                 new string[] { "fresh", "Fresh install" }, new string[] { "behind", "New version" },
-                new string[] { "blocked", "Update blocked" }, new string[] { "uptodate", "Latest" }
+                new string[] { "blocked", "Blocked" }, new string[] { "auth", "Sign-in" },
+                new string[] { "uptodate", "Latest" }
             };
             foreach (string[] s in sc)
             {
@@ -598,6 +610,14 @@ namespace ToolhubSetup
         void FakeRun(string action, string dir, Action<int> onDone)
         {
             Queue<KeyValuePair<int, string>> q = new Queue<KeyValuePair<int, string>>();
+            if (action == "SignIn")
+            {
+                Q(q, 2500, "== Signing in to GitHub (demo: no browser is opened)");
+                Q(q, 10, "@@SIGNIN=ok");
+                fakeLines = q; fakeDone = onDone; running = true; SetBusy(true);
+                fakeTimer.Interval = 300; fakeTimer.Start();
+                return;
+            }
             if (action == "Install")
             {
                 Q(q, 500, "== Checking prerequisites");
@@ -759,30 +779,9 @@ namespace ToolhubSetup
             if (demo) { FinishCreds(true); return; }
             try
             {
-                string p = SecretsPath();
-                string ex = Path.Combine(CurDir(), "src\\secrets.env.example");
-                List<string> lines = new List<string>();
-                if (File.Exists(p)) lines.AddRange(File.ReadAllLines(p));
-                else if (File.Exists(ex)) lines.AddRange(File.ReadAllLines(ex));
-                HashSet<string> done = new HashSet<string>();
-                for (int i = 0; i < lines.Count; i++)
-                {
-                    string line = lines[i].Trim();
-                    int eq = line.IndexOf('=');
-                    if (line.StartsWith("#") || eq <= 0) continue;
-                    string k = line.Substring(0, eq).Trim();
-                    InputBox b;
-                    if (credBoxes.TryGetValue(k, out b))
-                    {
-                        lines[i] = k + "=" + b.Box.Text.Replace("\r", "").Replace("\n", "").Trim();
-                        done.Add(k);
-                    }
-                }
-                foreach (string[] f in CredFields)
-                    if (!done.Contains(f[0]))
-                        lines.Add(f[0] + "=" + credBoxes[f[0]].Box.Text.Replace("\r", "").Replace("\n", "").Trim());
-                Directory.CreateDirectory(Path.GetDirectoryName(p));
-                File.WriteAllLines(p, lines.ToArray(), new UTF8Encoding(false));
+                Dictionary<string, string> values = new Dictionary<string, string>();
+                foreach (KeyValuePair<string, InputBox> b in credBoxes) values[b.Key] = b.Value.Box.Text;
+                WriteSecrets(CurDir(), values);
             }
             catch (Exception exn)
             {
@@ -790,6 +789,36 @@ namespace ToolhubSetup
                 return;
             }
             FinishCreds(true);
+        }
+
+        // Updates only the given keys in <repo>\src\secrets.env (created from the example when missing);
+        // every other line and comment stays as it is.
+        public static void WriteSecrets(string repoDir, Dictionary<string, string> values)
+        {
+            string p = Path.Combine(repoDir, "src\\secrets.env");
+            string ex = Path.Combine(repoDir, "src\\secrets.env.example");
+            List<string> lines = new List<string>();
+            if (File.Exists(p)) lines.AddRange(File.ReadAllLines(p));
+            else if (File.Exists(ex)) lines.AddRange(File.ReadAllLines(ex));
+            HashSet<string> done = new HashSet<string>();
+            for (int i = 0; i < lines.Count; i++)
+            {
+                string line = lines[i].Trim();
+                int eq = line.IndexOf('=');
+                if (line.StartsWith("#") || eq <= 0) continue;
+                string k = line.Substring(0, eq).Trim();
+                string v;
+                if (values.TryGetValue(k, out v) && !done.Contains(k))
+                {
+                    lines[i] = k + "=" + v.Replace("\r", "").Replace("\n", "").Trim();
+                    done.Add(k);
+                }
+            }
+            foreach (KeyValuePair<string, string> kvp in values)
+                if (!done.Contains(kvp.Key))
+                    lines.Add(kvp.Key + "=" + kvp.Value.Replace("\r", "").Replace("\n", "").Trim());
+            Directory.CreateDirectory(Path.GetDirectoryName(p));
+            File.WriteAllLines(p, lines.ToArray(), new UTF8Encoding(false));
         }
 
         void FinishCreds(bool saved)
@@ -1051,6 +1080,14 @@ namespace ToolhubSetup
                 if (fixable) { mainAction = "fix"; btnMain.Text = "Fix and update"; }
                 else { mainAction = "recheck"; btnMain.Text = "Check again"; }
             }
+            else if (state == "auth")
+            {
+                card.Set("warn", "Sign in to GitHub",
+                    "The ToolHub repository is private. Sign in once with the GitHub account that has access; " +
+                    "after that updates run silently again.\n\n\"Sign in to GitHub\" opens the sign-in in your browser.\n" +
+                    "No access yet? Ask Said Gaziyev to add your GitHub account to the repository.\nLocal version: " + version);
+                mainAction = "signin"; btnMain.Text = "Sign in to GitHub";
+            }
             else if (state == "offline")
             {
                 card.Set("err", "Cannot reach GitHub",
@@ -1062,6 +1099,39 @@ namespace ToolhubSetup
                 card.Set("err", "Unknown state", state);
                 mainAction = "recheck"; btnMain.Text = "Check again";
             }
+            ApplyLayout();
+        }
+
+        // ---- GitHub sign-in (private repo) ----
+        void StartSignIn()
+        {
+            curAction = "Status";   // no progress list, only the card
+            view = "status";
+            showRepair = false;
+            mainAction = "none";
+            btnMain.Text = "Waiting...";
+            btnMain.Enabled = false;
+            card.Set("gray", "Waiting for GitHub sign-in...",
+                "Finish the sign-in in the browser window (or the small \"Git Credential Manager\" window).\n" +
+                "Use the GitHub account that has access to ToolHub.");
+            ApplyLayout();
+            kv.Clear(); reasons.Clear(); files.Clear(); ufiles.Clear(); moved.Clear();
+            RunPs("SignIn", CurDir(), OnSignInDone);
+        }
+
+        void OnSignInDone(int code)
+        {
+            running = false;
+            SetBusy(false);
+            string r = Kv("SIGNIN");
+            if (r == "ok") { if (demo) DemoScenario("uptodate"); else CheckStatus(true); return; }
+            if (r == "denied")
+                card.Set("err", "GitHub refused access",
+                    "Either the sign-in was cancelled or this GitHub account has no access to ToolHub.\n" +
+                    "Ask Said Gaziyev to add your account (Collaborator, Read), then try again.");
+            else
+                card.Set("err", "Cannot reach GitHub", "Check the VPN and internet connection, then try again.");
+            mainAction = "signin"; btnMain.Text = "Try again";
             ApplyLayout();
         }
 
@@ -1125,6 +1195,7 @@ namespace ToolhubSetup
                 case "recheck": CheckStatus(true); break;
                 case "close": Close(); break;
                 case "savecreds": SaveCreds(); break;
+                case "signin": StartSignIn(); break;
                 case "open":
                     if (demo)
                         MessageBox.Show(this, "Demo: this would open " + CurDir() + " in Explorer.", "ToolHub (demo)", MessageBoxButtons.OK, MessageBoxIcon.Information);
