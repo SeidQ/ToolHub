@@ -79,11 +79,22 @@ registry.npmjs.org must be reachable. For `outlook`: classic Outlook
 Clone into a path **without spaces** (required by the OCM agent on Java 6). No admin rights are needed
 for any step.
 
+**Fresh PC without Git / Python (no admin needed):** get `bootstrap.bat` and `bootstrap.ps1` from a
+teammate (the repo is private, so they cannot be cloned yet), put both in one folder and double-click
+`bootstrap.bat`. It installs portable Git (`%USERPROFILE%\tools\git`) and Python 3.12 (per-user), clones
+the repo to `%USERPROFILE%\Projects\toolhub` (or `C:\toolhub` if your profile path has spaces) and runs
+`setup.bat`. Node.js is downloaded portably by `setup.bat` when needed. GitHub sign-in opens in the
+browser during the clone. `bootstrap.ps1 -CheckOnly` only reports what is installed.
+
+If Git is already installed:
+
 ```powershell
 git clone https://github.com/SeidQ/toolhub.git C:\Users\<you>\Projects\toolhub
 cd C:\Users\<you>\Projects\toolhub
 setup.bat
 ```
+
+`setup.bat` also installs Python by itself (per-user, no admin) when it is missing.
 
 For `ocm`: OCM must already work on the PC (JRE 6 / Java Web Start). `setup.bat` (and later every start of
 the server) runs `scripts\setup_ocm.py`, which adds a grant for `ocm\agent\ocm-agent.jar` to

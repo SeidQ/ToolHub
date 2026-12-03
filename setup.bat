@@ -9,7 +9,14 @@ set "PYCMD="
 py -3 --version >nul 2>&1 && set "PYCMD=py -3"
 if not defined PYCMD python --version >nul 2>&1 && set "PYCMD=python"
 if not defined PYCMD (
-  echo ERROR: Python 3.11+ not found. Install it from python.org and tick "Add to PATH".
+  echo Python 3.11+ not found - installing it for the current user ^(no admin needed^) ...
+  powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0bootstrap.ps1" -PrereqsOnly
+  rem the new PATH is not visible in this window yet, so look in the per-user install folder
+  for /d %%D in ("%LOCALAPPDATA%\Programs\Python\Python3*") do if exist "%%~D\python.exe" set "PYCMD=%%~D\python.exe"
+)
+if not defined PYCMD (
+  echo ERROR: Python 3.11+ could not be installed. Close this window, open a new one and run setup.bat again,
+  echo        or install Python from python.org ^(tick "Add to PATH"^).
   goto fail
 )
 
