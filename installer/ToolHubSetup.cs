@@ -323,21 +323,7 @@ namespace ToolhubSetup
             UI.DrawHubMark(g, new Rectangle(32, 28, 64, 64));
 
             using (Font tf = UI.Display(26F, true))
-            {
                 TextRenderer.DrawText(g, "ToolHub", tf, new Point(112, 20), Color.White, TextFormatFlags.NoPadding);
-                int w = TextRenderer.MeasureText(g, "ToolHub", tf, Size.Empty, TextFormatFlags.NoPadding).Width;
-                Rectangle chip = new Rectangle(112 + w + 10, 34, 44, 20);
-                using (GraphicsPath cp = UI.Round(chip, 18))
-                using (SolidBrush cbg = new SolidBrush(Color.FromArgb(38, 255, 255, 255)))
-                using (Pen cpen = new Pen(Color.FromArgb(70, 255, 255, 255), 1f))
-                {
-                    g.FillPath(cbg, cp);
-                    g.DrawPath(cpen, cp);
-                }
-                using (Font vf = new Font("Segoe UI Semibold", 8.5F))
-                    TextRenderer.DrawText(g, UI.Version(), vf, chip, Color.FromArgb(224, 231, 255),
-                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
-            }
             using (Font sf = UI.Display(10.5F, false))
                 TextRenderer.DrawText(g, "Tools for the QA team", sf, new Point(115, 68), Color.FromArgb(199, 210, 254), TextFormatFlags.NoPadding);
             if (Xmas) DrawXmasFront(g);
