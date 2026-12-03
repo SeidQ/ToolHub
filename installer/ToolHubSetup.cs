@@ -30,8 +30,13 @@ namespace ToolhubSetup
             // --demo: plays every screen with fake data; nothing is run, written or changed
             bool demo = false;
             string page = "";
+            // seasonal theme: on automatically 1 Dec - 10 Jan; --theme=xmas / --theme=none override
+            DateTime now = DateTime.Now;
+            bool xmas = (now.Month == 12) || (now.Month == 1 && now.Day <= 10);
             foreach (string a in args)
             {
+                if (string.Equals(a, "--theme=xmas", StringComparison.OrdinalIgnoreCase)) { xmas = true; continue; }
+                if (string.Equals(a, "--theme=none", StringComparison.OrdinalIgnoreCase)) { xmas = false; continue; }
                 if (string.Equals(a, "--demo", StringComparison.OrdinalIgnoreCase) || string.Equals(a, "/demo", StringComparison.OrdinalIgnoreCase))
                     demo = true;
                 else if (a.StartsWith("--page=", StringComparison.OrdinalIgnoreCase))
@@ -50,6 +55,7 @@ namespace ToolhubSetup
             }
             MainForm f = new MainForm(demo);
             if (demo) f.StartPage = page;
+            f.SetXmas(xmas);
             Application.Run(f);
         }
     }
@@ -87,10 +93,96 @@ namespace ToolhubSetup
     class HeaderPanel : Control
     {
         public bool Demo;
+        public bool Xmas;   // seasonal theme: snow, lights, hat (all drawn in code, no images)
+
+        // snowflakes: x, y, speed, radius, drift phase
+        readonly float[] fx = new float[46], fy = new float[46], fs = new float[46], fr = new float[46], fp = new float[46];
+        readonly Random rnd = new Random();
+        int tick;
 
         public HeaderPanel()
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            for (int i = 0; i < fx.Length; i++)
+            {
+                fx[i] = (float)rnd.NextDouble() * 640;
+                fy[i] = (float)rnd.NextDouble() * 120;
+                fs[i] = 0.25f + (float)rnd.NextDouble() * 0.55f;
+                fr[i] = 1.2f + (float)rnd.NextDouble() * 2.0f;
+                fp[i] = (float)rnd.NextDouble() * 6.28f;
+            }
+        }
+
+        // called by the form timer (every 30 ms); cheap: moves 46 dots and repaints the header only
+        public void Step()
+        {
+            if (!Xmas || !Visible) return;
+            tick++;
+            for (int i = 0; i < fx.Length; i++)
+            {
+                fy[i] += fs[i];
+                fx[i] += (float)Math.Sin(fp[i] + tick * 0.03f) * 0.25f;
+                if (fy[i] > Height + 4) { fy[i] = -4; fx[i] = (float)rnd.NextDouble() * Width; }
+                if (fx[i] < -4) fx[i] = Width + 2; else if (fx[i] > Width + 4) fx[i] = -2;
+            }
+            Invalidate();
+        }
+
+        void DrawXmasBack(Graphics g)
+        {
+            // garland along the top edge: sagging wire + twinkling bulbs
+            Color[] bulbs = { Color.FromArgb(239, 68, 68), Color.FromArgb(250, 204, 21), Color.FromArgb(34, 197, 94), Color.FromArgb(56, 189, 248) };
+            int span = 64;
+            using (Pen wire = new Pen(Color.FromArgb(90, 15, 23, 42), 1.5f))
+                for (int x = 0; x < Width; x += span)
+                    g.DrawArc(wire, x, -10, span, 20, 0, 180);
+            int n = 0;
+            for (int x = span / 2; x < Width; x += span, n++)
+            {
+                Color c = bulbs[n % bulbs.Length];
+                bool on = ((tick / 18) + n) % 3 != 0;
+                int a = on ? 255 : 110;
+                using (SolidBrush glow = new SolidBrush(Color.FromArgb(on ? 70 : 0, c)))
+                    g.FillEllipse(glow, x - 8, 2, 16, 16);
+                using (SolidBrush b = new SolidBrush(Color.FromArgb(a, c)))
+                    g.FillEllipse(b, x - 4, 6, 8, 10);
+                using (SolidBrush cap = new SolidBrush(Color.FromArgb(160, 203, 213, 225)))
+                    g.FillRectangle(cap, x - 2, 3, 4, 3);
+            }
+        }
+
+        void DrawXmasFront(Graphics g)
+        {
+            // snow
+            using (SolidBrush s = new SolidBrush(Color.FromArgb(220, 255, 255, 255)))
+                for (int i = 0; i < fx.Length; i++)
+                    g.FillEllipse(s, fx[i] - fr[i], fy[i] - fr[i], fr[i] * 2, fr[i] * 2);
+
+            // snow bank on the bottom edge (blends into the light window background)
+            using (SolidBrush bank = new SolidBrush(UI.Bg))
+            {
+                g.FillEllipse(bank, -40, Height - 12, 220, 34);
+                g.FillEllipse(bank, 140, Height - 8, 260, 30);
+                g.FillEllipse(bank, 360, Height - 14, 200, 38);
+                g.FillEllipse(bank, 520, Height - 9, 200, 30);
+                g.FillRectangle(bank, 0, Height - 3, Width, 3);
+            }
+
+            // Santa hat on the "TH" logo (logo is at 32,28 64x64)
+            using (GraphicsPath hat = new GraphicsPath())
+            {
+                hat.AddBezier(new PointF(42, 32), new PointF(52, 6), new PointF(84, 2), new PointF(104, 22));
+                hat.AddLine(new PointF(104, 22), new PointF(92, 30));
+                hat.AddBezier(new PointF(92, 30), new PointF(82, 24), new PointF(66, 26), new PointF(42, 32));
+                hat.CloseFigure();
+                using (SolidBrush red = new SolidBrush(Color.FromArgb(220, 38, 38))) g.FillPath(red, hat);
+            }
+            using (SolidBrush fur = new SolidBrush(Color.White))
+            {
+                using (GraphicsPath band = UI.Round(new Rectangle(34, 26, 62, 13), 12))
+                    g.FillPath(fur, band);
+                g.FillEllipse(fur, 98, 15, 13, 13);
+            }
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -105,6 +197,7 @@ namespace ToolhubSetup
                 g.FillEllipse(c1, Width - 150, -70, 220, 220);
                 g.FillEllipse(c1, Width - 260, 40, 150, 150);
             }
+            if (Xmas) DrawXmasBack(g);
 
             Rectangle logo = new Rectangle(32, 28, 64, 64);
             using (GraphicsPath p = UI.Round(logo, 18))
@@ -119,8 +212,9 @@ namespace ToolhubSetup
 
             TextRenderer.DrawText(g, "ToolHub", new Font("Segoe UI Semibold", 26F), new Point(112, 22), Color.White,
                 TextFormatFlags.NoPadding);
-            TextRenderer.DrawText(g, "Tools for the QA team", new Font("Segoe UI", 10.5F), new Point(115, 68),
-                Color.FromArgb(203, 213, 225), TextFormatFlags.NoPadding);
+            TextRenderer.DrawText(g, Xmas ? "Tools for the QA team  •  Happy holidays!" : "Tools for the QA team",
+                new Font("Segoe UI", 10.5F), new Point(115, 68), Color.FromArgb(203, 213, 225), TextFormatFlags.NoPadding);
+            if (Xmas) DrawXmasFront(g);
 
             if (Demo)
             {
@@ -545,6 +639,12 @@ namespace ToolhubSetup
             };
         }
 
+        public void SetXmas(bool on)
+        {
+            header.Xmas = on;
+            header.Invalidate();
+        }
+
         // ---- demo ----
         void BuildDemoBar()
         {
@@ -940,6 +1040,7 @@ namespace ToolhubSetup
         // ---- animation ----
         void OnTick(object sender, EventArgs e)
         {
+            if (WindowState != FormWindowState.Minimized) header.Step();   // no-op unless the seasonal theme is on
             if (running)
             {
                 steps.Angle = (steps.Angle + 12) % 360;
