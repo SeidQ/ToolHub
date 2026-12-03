@@ -1,4 +1,4 @@
-# toolhub
+# ToolHub
 
 One repository with all [Model Context Protocol (MCP)](https://modelcontextprotocol.io) servers the QA
 team uses from Kiro (and Claude Desktop): TFS/Azure DevOps defects, the Aztelekom web portal, SunVizion
