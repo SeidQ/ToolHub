@@ -16,11 +16,11 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("ToolHub")]
 [assembly: AssemblyCompany("Said Gaziyev")]
 [assembly: AssemblyDescription("ToolHub installer and updater")]
-[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
 
 namespace ToolhubSetup
 {
-    static class Program
+    static partial class Program
     {
         [STAThread]
         static void Main(string[] args)
@@ -41,6 +41,11 @@ namespace ToolhubSetup
                     demo = true;
                 else if (a.StartsWith("--page=", StringComparison.OrdinalIgnoreCase))
                     page = a.Substring(7);   // demo only: open a page directly (creds | behind | blocked | auth | uptodate)
+                else if (a.StartsWith("--write-icon=", StringComparison.OrdinalIgnoreCase))
+                {
+                    WriteIcon(a.Substring(13));   // used by installer\build.ps1: the app icon is the same drawing as the header mark
+                    return;
+                }
                 else if (a.StartsWith("--selftest-secrets=", StringComparison.OrdinalIgnoreCase))
                 {
                     // developer check of the secrets.env writer on a scratch folder; no window
@@ -60,9 +65,52 @@ namespace ToolhubSetup
         }
     }
 
+    static partial class Program
+    {
+        // multi-size .ico (PNG entries 16, 32, 48, 256) drawn with UI.DrawHubMark
+        static void WriteIcon(string path)
+        {
+            int[] sizes = { 16, 32, 48, 256 };
+            List<byte[]> pngs = new List<byte[]>();
+            foreach (int s in sizes)
+            {
+                using (Bitmap bmp = new Bitmap(s, s))
+                using (Graphics g = Graphics.FromImage(bmp))
+                {
+                    UI.Smooth(g);
+                    g.Clear(Color.Transparent);
+                    int pad = Math.Max(1, s / 32);
+                    UI.DrawHubMark(g, new Rectangle(pad, pad, s - pad * 2 - 1, s - pad * 2 - 1));
+                    using (MemoryStream ms = new MemoryStream())
+                    {
+                        bmp.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
+                        pngs.Add(ms.ToArray());
+                    }
+                }
+            }
+            using (FileStream fs = File.Create(path))
+            using (BinaryWriter w = new BinaryWriter(fs))
+            {
+                w.Write((ushort)0); w.Write((ushort)1); w.Write((ushort)sizes.Length);
+                int offset = 6 + 16 * sizes.Length;
+                for (int i = 0; i < sizes.Length; i++)
+                {
+                    w.Write((byte)(sizes[i] >= 256 ? 0 : sizes[i])); w.Write((byte)(sizes[i] >= 256 ? 0 : sizes[i]));
+                    w.Write((byte)0); w.Write((byte)0);
+                    w.Write((ushort)1); w.Write((ushort)32);
+                    w.Write((uint)pngs[i].Length); w.Write((uint)offset);
+                    offset += pngs[i].Length;
+                }
+                foreach (byte[] p in pngs) w.Write(p);
+            }
+        }
+    }
+
     static class UI
     {
         public static readonly Color Bg = Color.FromArgb(248, 250, 252);
+        public static readonly Color Head = Color.FromArgb(11, 18, 38);     // header left edge = title bar color
+        public static readonly Color Accent2 = Color.FromArgb(79, 70, 229); // indigo end of the primary gradient
         public static readonly Color Ink = Color.FromArgb(15, 23, 42);
         public static readonly Color Muted = Color.FromArgb(100, 116, 139);
         public static readonly Color Accent = Color.FromArgb(37, 99, 235);
@@ -86,6 +134,66 @@ namespace ToolhubSetup
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+        }
+
+        // Windows 11 ships "Segoe UI Variable"; older systems fall back to Segoe UI
+        public static Font Display(float size, bool bold)
+        {
+            Font f = new Font("Segoe UI Variable Display", size, bold ? FontStyle.Bold : FontStyle.Regular);
+            if (f.Name == "Segoe UI Variable Display") return f;
+            f.Dispose();
+            return new Font(bold ? "Segoe UI Semibold" : "Segoe UI", size);
+        }
+
+        // ToolHub mark: gradient tile with a hub (center node + 4 linked tools) and a glass highlight
+        public static void DrawHubMark(Graphics g, Rectangle r)
+        {
+            int rad = Math.Max(8, r.Width * 30 / 100);
+            using (GraphicsPath tile = Round(r, rad))
+            {
+                using (LinearGradientBrush b = new LinearGradientBrush(r, Color.FromArgb(34, 211, 238), Color.FromArgb(99, 102, 241), 45f))
+                    g.FillPath(b, tile);
+                g.SetClip(tile);
+                using (SolidBrush gloss = new SolidBrush(Color.FromArgb(46, 255, 255, 255)))
+                    g.FillEllipse(gloss, r.X - r.Width * 0.3f, r.Y - r.Height * 0.75f, r.Width * 1.6f, r.Height * 1.15f);
+                g.ResetClip();
+                using (Pen edge = new Pen(Color.FromArgb(90, 255, 255, 255), Math.Max(1f, r.Width / 48f)))
+                    g.DrawPath(edge, tile);
+            }
+            float cx = r.X + r.Width * 0.5f, cy = r.Y + r.Height * 0.5f, u = r.Width / 64f;
+            // satellites on an orbit, rotated so the mark is not a plain cross
+            double[] ang = { -2.35, -0.62, 0.62, 2.25 };
+            float[] rs = { 4.6f, 3.8f, 4.6f, 3.8f };
+            float orbit = 19f * u;
+            using (Pen ring = new Pen(Color.FromArgb(70, 255, 255, 255), 1.2f * u))
+                g.DrawEllipse(ring, cx - orbit, cy - orbit, orbit * 2, orbit * 2);
+            using (Pen spoke = new Pen(Color.FromArgb(215, 255, 255, 255), 2.2f * u))
+            {
+                spoke.StartCap = LineCap.Round; spoke.EndCap = LineCap.Round;
+                for (int i = 0; i < ang.Length; i++)
+                    g.DrawLine(spoke, cx, cy, cx + (float)Math.Cos(ang[i]) * orbit, cy + (float)Math.Sin(ang[i]) * orbit);
+            }
+            using (SolidBrush node = new SolidBrush(Color.White))
+            {
+                for (int i = 0; i < ang.Length; i++)
+                {
+                    float sx = cx + (float)Math.Cos(ang[i]) * orbit, sy = cy + (float)Math.Sin(ang[i]) * orbit, sr = rs[i] * u;
+                    g.FillEllipse(node, sx - sr, sy - sr, sr * 2, sr * 2);
+                }
+                float c = 8.5f * u;
+                g.FillEllipse(node, cx - c, cy - c, c * 2, c * 2);
+            }
+            using (SolidBrush core = new SolidBrush(Color.FromArgb(79, 70, 229)))
+            {
+                float c = 3.6f * u;
+                g.FillEllipse(core, cx - c, cy - c, c * 2, c * 2);
+            }
+        }
+
+        public static string Version()
+        {
+            Version v = Assembly.GetExecutingAssembly().GetName().Version;
+            return "v" + v.Major + "." + v.Minor;
         }
     }
 
@@ -168,7 +276,7 @@ namespace ToolhubSetup
                 g.FillRectangle(bank, 0, Height - 3, Width, 3);
             }
 
-            // Santa hat on the "TH" logo (logo is at 32,28 64x64)
+            // Santa hat on the ToolHub mark (mark is at 32,28 64x64)
             using (GraphicsPath hat = new GraphicsPath())
             {
                 hat.AddBezier(new PointF(42, 32), new PointF(52, 6), new PointF(84, 2), new PointF(104, 22));
@@ -189,31 +297,56 @@ namespace ToolhubSetup
         {
             Graphics g = e.Graphics;
             UI.Smooth(g);
-            using (LinearGradientBrush b = new LinearGradientBrush(ClientRectangle, Color.FromArgb(15, 23, 42), Color.FromArgb(37, 99, 235), 20f))
-                g.FillRectangle(b, ClientRectangle);
-
-            using (SolidBrush c1 = new SolidBrush(Color.FromArgb(22, 255, 255, 255)))
+            // background: navy -> indigo -> blue
+            using (LinearGradientBrush b = new LinearGradientBrush(ClientRectangle, Color.Black, Color.Black, 12f))
             {
-                g.FillEllipse(c1, Width - 150, -70, 220, 220);
-                g.FillEllipse(c1, Width - 260, 40, 150, 150);
+                ColorBlend cb = new ColorBlend();
+                cb.Colors = new Color[] { UI.Head, Color.FromArgb(30, 41, 110), Color.FromArgb(37, 99, 235) };
+                cb.Positions = new float[] { 0f, 0.55f, 1f };
+                b.InterpolationColors = cb;
+                g.FillRectangle(b, ClientRectangle);
+            }
+            // dot grid that fades in to the right
+            for (int x = 14; x < Width; x += 16)
+            {
+                int a = Math.Min(60, 6 + x * 54 / Math.Max(1, Width));
+                using (SolidBrush d = new SolidBrush(Color.FromArgb(a, 255, 255, 255)))
+                    for (int y = 12; y < Height; y += 16)
+                        g.FillEllipse(d, x - 1, y - 1, 2, 2);
+            }
+            // soft glow behind the mark
+            using (GraphicsPath gp = new GraphicsPath())
+            {
+                gp.AddEllipse(-30, -40, 190, 190);
+                using (PathGradientBrush pg = new PathGradientBrush(gp))
+                {
+                    pg.CenterColor = Color.FromArgb(90, 56, 189, 248);
+                    pg.SurroundColors = new Color[] { Color.FromArgb(0, 56, 189, 248) };
+                    g.FillPath(pg, gp);
+                }
             }
             if (Xmas) DrawXmasBack(g);
 
-            Rectangle logo = new Rectangle(32, 28, 64, 64);
-            using (GraphicsPath p = UI.Round(logo, 18))
-            using (SolidBrush fill = new SolidBrush(Color.FromArgb(46, 255, 255, 255)))
-            using (Pen pen = new Pen(Color.FromArgb(90, 255, 255, 255), 1.5f))
-            {
-                g.FillPath(fill, p);
-                g.DrawPath(pen, p);
-            }
-            TextRenderer.DrawText(g, "TH", new Font("Segoe UI Semibold", 20F), logo, Color.White,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+            UI.DrawHubMark(g, new Rectangle(32, 28, 64, 64));
 
-            TextRenderer.DrawText(g, "ToolHub", new Font("Segoe UI Semibold", 26F), new Point(112, 22), Color.White,
-                TextFormatFlags.NoPadding);
-            TextRenderer.DrawText(g, Xmas ? "Tools for the QA team  •  Happy holidays!" : "Tools for the QA team",
-                new Font("Segoe UI", 10.5F), new Point(115, 68), Color.FromArgb(203, 213, 225), TextFormatFlags.NoPadding);
+            using (Font tf = UI.Display(26F, true))
+            {
+                TextRenderer.DrawText(g, "ToolHub", tf, new Point(112, 20), Color.White, TextFormatFlags.NoPadding);
+                int w = TextRenderer.MeasureText(g, "ToolHub", tf, Size.Empty, TextFormatFlags.NoPadding).Width;
+                Rectangle chip = new Rectangle(112 + w + 10, 34, 44, 20);
+                using (GraphicsPath cp = UI.Round(chip, 18))
+                using (SolidBrush cbg = new SolidBrush(Color.FromArgb(38, 255, 255, 255)))
+                using (Pen cpen = new Pen(Color.FromArgb(70, 255, 255, 255), 1f))
+                {
+                    g.FillPath(cbg, cp);
+                    g.DrawPath(cpen, cp);
+                }
+                using (Font vf = new Font("Segoe UI Semibold", 8.5F))
+                    TextRenderer.DrawText(g, UI.Version(), vf, chip, Color.FromArgb(224, 231, 255),
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+            }
+            using (Font sf = UI.Display(10.5F, false))
+                TextRenderer.DrawText(g, "Tools for the QA team", sf, new Point(115, 68), Color.FromArgb(199, 210, 254), TextFormatFlags.NoPadding);
             if (Xmas) DrawXmasFront(g);
 
             if (Demo)
@@ -256,12 +389,35 @@ namespace ToolhubSetup
             Graphics g = e.Graphics;
             g.Clear(Parent != null ? Parent.BackColor : UI.Bg);
             UI.Smooth(g);
-            Color c = !Enabled ? Color.FromArgb(148, 163, 184) : (over || down) ? Hover : Fill;
-            Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
+            bool primary = Fill == UI.Accent;
+            // primary: soft colored shadow under a blue -> indigo gradient, lifts on hover
+            int lift = primary && Enabled && over && !down ? 1 : 0;
+            Rectangle r = new Rectangle(0, 0 + (primary ? 1 - lift : 0), Width - 1, Height - 1 - (primary ? 4 : 0));
+            if (primary && Enabled)
+            {
+                Rectangle sh = new Rectangle(4, 6, Width - 9, Height - 7);
+                using (GraphicsPath sp = UI.Round(sh, 14))
+                using (SolidBrush sb = new SolidBrush(Color.FromArgb(over ? 70 : 45, 37, 99, 235)))
+                    g.FillPath(sb, sp);
+            }
             using (GraphicsPath p = UI.Round(r, 14))
-            using (SolidBrush b = new SolidBrush(c))
-                g.FillPath(b, p);
-            TextRenderer.DrawText(g, Text, Font, ClientRectangle, Enabled ? TextColor : Color.White,
+            {
+                if (primary && Enabled)
+                {
+                    Color a = down ? UI.AccentDark : UI.Accent, z = down ? Color.FromArgb(67, 56, 202) : UI.Accent2;
+                    using (LinearGradientBrush b = new LinearGradientBrush(r, a, z, 0f))
+                        g.FillPath(b, p);
+                    using (Pen hl = new Pen(Color.FromArgb(50, 255, 255, 255), 1f))
+                        g.DrawLine(hl, r.X + 12, r.Y + 1, r.Right - 12, r.Y + 1);
+                }
+                else
+                {
+                    Color c = !Enabled ? Color.FromArgb(148, 163, 184) : (over || down) ? Hover : Fill;
+                    using (SolidBrush b = new SolidBrush(c))
+                        g.FillPath(b, p);
+                }
+            }
+            TextRenderer.DrawText(g, Text, Font, r, Enabled ? TextColor : Color.White,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
         }
     }
@@ -309,6 +465,8 @@ namespace ToolhubSetup
     class SlimBar : Control
     {
         public float Value;
+        public bool Busy;     // shimmer runs over the filled part while something is in progress
+        public float Phase;
 
         public SlimBar()
         {
@@ -329,8 +487,24 @@ namespace ToolhubSetup
             {
                 Rectangle fill = new Rectangle(0, 0, w, Height - 1);
                 using (GraphicsPath p = UI.Round(fill, Height - 1))
-                using (LinearGradientBrush b = new LinearGradientBrush(fill, UI.Accent, Color.FromArgb(14, 165, 233), 0f))
+                using (LinearGradientBrush b = new LinearGradientBrush(fill, Color.FromArgb(34, 211, 238), UI.Accent2, 0f))
                     g.FillPath(b, p);
+                if (Busy)
+                {
+                    float sx = (Phase % 1f) * (w + 120) - 120;
+                    RectangleF band = new RectangleF(sx, 0, 120, Height);
+                    using (GraphicsPath clip = UI.Round(fill, Height - 1))
+                    using (LinearGradientBrush sh = new LinearGradientBrush(band, Color.FromArgb(0, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 0f))
+                    {
+                        ColorBlend cb = new ColorBlend();
+                        cb.Colors = new Color[] { Color.FromArgb(0, 255, 255, 255), Color.FromArgb(150, 255, 255, 255), Color.FromArgb(0, 255, 255, 255) };
+                        cb.Positions = new float[] { 0f, 0.5f, 1f };
+                        sh.InterpolationColors = cb;
+                        g.SetClip(clip);
+                        g.FillRectangle(sh, band);
+                        g.ResetClip();
+                    }
+                }
             }
         }
     }
@@ -339,6 +513,7 @@ namespace ToolhubSetup
     class StepsPanel : Control
     {
         public string[] Names;
+        public string[] Details;   // short muted hint after each name
         public int[] States;   // 0 pending, 1 active, 2 done, 3 error
         public int Angle;
 
@@ -399,6 +574,13 @@ namespace ToolhubSetup
                 Font f = new Font("Segoe UI", 10.5F, s == 1 ? FontStyle.Bold : FontStyle.Regular);
                 Color tc = s == 0 ? Color.FromArgb(148, 163, 184) : s == 3 ? UI.Err : UI.Ink;
                 TextRenderer.DrawText(g, Names[i], f, new Point(40, y + 6), tc, TextFormatFlags.NoPadding);
+                if (Details != null && i < Details.Length && Details[i].Length > 0)
+                {
+                    int nw = TextRenderer.MeasureText(g, Names[i], f, Size.Empty, TextFormatFlags.NoPadding).Width;
+                    using (Font df = new Font("Segoe UI", 9F))
+                        TextRenderer.DrawText(g, "·  " + Details[i], df, new Point(40 + nw + 10, y + 8),
+                            s == 0 ? Color.FromArgb(203, 213, 225) : UI.Muted, TextFormatFlags.NoPadding);
+                }
                 f.Dispose();
             }
         }
@@ -407,7 +589,7 @@ namespace ToolhubSetup
     // ---------- colored info card (title + wrapped body) ----------
     class InfoCard : Control
     {
-        string title = "", body = "";
+        string title = "", body = "", kind = "gray";
         Color bg, fg, accent;
 
         public InfoCard()
@@ -418,7 +600,7 @@ namespace ToolhubSetup
 
         public void Set(string kind, string t, string b)
         {
-            title = t; body = b;
+            title = t; body = b; this.kind = kind;
             switch (kind)
             {
                 case "ok": bg = Color.FromArgb(240, 253, 244); fg = Color.FromArgb(20, 83, 45); accent = UI.Ok; break;
@@ -443,10 +625,38 @@ namespace ToolhubSetup
                 using (SolidBrush a = new SolidBrush(accent)) g.FillRectangle(a, 0, 0, 6, Height);
                 g.ResetClip();
             }
-            using (Font tf = new Font("Segoe UI Semibold", 13F))
-                TextRenderer.DrawText(g, title, tf, new Point(24, 14), fg, TextFormatFlags.NoPadding);
+            // status icon: colored circle with a glyph
+            Rectangle ic = new Rectangle(24, 14, 26, 26);
+            using (SolidBrush b = new SolidBrush(accent)) g.FillEllipse(b, ic);
+            using (Pen p = new Pen(Color.White, 2.4f))
+            {
+                p.StartCap = LineCap.Round; p.EndCap = LineCap.Round; p.LineJoin = LineJoin.Round;
+                int cx = ic.X + 13, cy = ic.Y + 13;
+                if (kind == "ok")
+                    g.DrawLines(p, new Point[] { new Point(cx - 6, cy), new Point(cx - 2, cy + 4), new Point(cx + 6, cy - 4) });
+                else if (kind == "err")
+                {
+                    g.DrawLine(p, cx - 5, cy - 5, cx + 5, cy + 5);
+                    g.DrawLine(p, cx + 5, cy - 5, cx - 5, cy + 5);
+                }
+                else if (kind == "warn")
+                {
+                    g.DrawLine(p, cx, cy - 6, cx, cy + 1);
+                    using (SolidBrush w = new SolidBrush(Color.White)) g.FillEllipse(w, cx - 1.6f, cy + 4, 3.2f, 3.2f);
+                }
+                else if (kind == "info")
+                {
+                    g.DrawLine(p, cx, cy - 1, cx, cy + 6);
+                    using (SolidBrush w = new SolidBrush(Color.White)) g.FillEllipse(w, cx - 1.6f, cy - 6.5f, 3.2f, 3.2f);
+                }
+                else
+                    using (SolidBrush w = new SolidBrush(Color.White))
+                        for (int i = -1; i <= 1; i++) g.FillEllipse(w, cx + i * 6 - 1.8f, cy - 1.8f, 3.6f, 3.6f);
+            }
+            using (Font tf = UI.Display(13F, true))
+                TextRenderer.DrawText(g, title, tf, new Point(60, 15), fg, TextFormatFlags.NoPadding);
             using (Font bf = new Font("Segoe UI", 10F))
-                TextRenderer.DrawText(g, body, bf, new Rectangle(24, 46, Width - 44, Height - 56), fg,
+                TextRenderer.DrawText(g, body, bf, new Rectangle(60, 48, Width - 80, Height - 58), fg,
                     TextFormatFlags.WordBreak | TextFormatFlags.NoPadding | TextFormatFlags.Left | TextFormatFlags.Top);
         }
     }
@@ -461,6 +671,14 @@ namespace ToolhubSetup
         static readonly string[] UpdateSteps = new string[]
         {
             "Comparing with GitHub", "Getting changes", "Dependencies and configuration"
+        };
+        static readonly string[] InstallDetails = new string[]
+        {
+            "Git, Python, Node.js", "portable, no admin", "3.12, current user only", "GitHub sign-in may open", "packages, Kiro MCP servers"
+        };
+        static readonly string[] UpdateDetails = new string[]
+        {
+            "origin/main", "git pull, fast-forward only", "only what changed"
         };
         static readonly float[] InstallTargets = new float[] { 4, 12, 30, 50, 55 };
         static readonly float[] UpdateTargets = new float[] { 10, 35, 45 };
@@ -637,6 +855,24 @@ namespace ToolhubSetup
                 if (StartPage == "creds") { ShowInstallView(); ShowCredentials("install"); }
                 else DemoScenario(StartPage.Length > 0 ? StartPage : "fresh");
             };
+        }
+
+        [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+        static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+
+        // Windows 11: title bar in the header color with white text, so window and header look like one piece.
+        // Older Windows ignores these attributes.
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            try
+            {
+                int dark = 1, caption = UI.Head.R | (UI.Head.G << 8) | (UI.Head.B << 16), text = 0x00FFFFFF;
+                DwmSetWindowAttribute(Handle, 20, ref dark, 4);     // DWMWA_USE_IMMERSIVE_DARK_MODE
+                DwmSetWindowAttribute(Handle, 35, ref caption, 4);  // DWMWA_CAPTION_COLOR
+                DwmSetWindowAttribute(Handle, 36, ref text, 4);     // DWMWA_TEXT_COLOR
+            }
+            catch { }
         }
 
         public void SetXmas(bool on)
@@ -945,6 +1181,7 @@ namespace ToolhubSetup
         void SetSteps(string[] names)
         {
             steps.Names = names;
+            steps.Details = names == InstallSteps ? InstallDetails : names == UpdateSteps ? UpdateDetails : null;
             steps.States = new int[names.Length];
             steps.Height = names.Length * 34;
             steps.Invalidate();
@@ -1041,6 +1278,13 @@ namespace ToolhubSetup
         void OnTick(object sender, EventArgs e)
         {
             if (WindowState != FormWindowState.Minimized) header.Step();   // no-op unless the seasonal theme is on
+            bool busy = running && curAction != "Status" && bar.Visible;
+            if (busy || bar.Busy)
+            {
+                bar.Busy = busy;
+                bar.Phase += 0.012f;
+                bar.Invalidate();
+            }
             if (running)
             {
                 steps.Angle = (steps.Angle + 12) % 360;
