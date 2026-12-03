@@ -167,3 +167,4 @@ if ($repo -match '\s') { Write-Warning "Repo path contains spaces: $repo (OCM ag
 Step "Running setup.bat in $repo"
 Push-Location $repo
 try { & cmd.exe /c 'setup.bat' } finally { Pop-Location }
+if ($LASTEXITCODE -ne 0) { throw "setup.bat failed (exit $LASTEXITCODE)" }

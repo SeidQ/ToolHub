@@ -63,11 +63,12 @@ echo   3. Restart Kiro ^(or reconnect the MCP servers in the Kiro MCP panel^)
 echo   4. teams: ask the assistant to call teams_login once ^(Edge sign-in^)
 echo Updates are automatic: every time Kiro starts the servers, run.bat does a git pull.
 echo.
-pause
+rem ToolhubSetup.exe sets TOOLHUB_NOPAUSE so the window does not wait for a key
+if not defined TOOLHUB_NOPAUSE pause
 exit /b 0
 
 :fail
 echo.
 echo SETUP FAILED. See the error above.
-pause
+if not defined TOOLHUB_NOPAUSE pause
 exit /b 1

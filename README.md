@@ -79,8 +79,13 @@ registry.npmjs.org must be reachable. For `outlook`: classic Outlook
 Clone into a path **without spaces** (required by the OCM agent on Java 6). No admin rights are needed
 for any step.
 
-**Fresh PC without Git / Python (no admin needed):** sign in to GitHub in the browser (you need access
-to the private repo), open https://github.com/SeidQ/toolhub, click **Code > Download ZIP**, extract it
+**Easiest (fresh PC, no admin needed):** sign in to GitHub in the browser (you need access to the private
+repo), open `installer/ToolhubSetup.exe` in the repo, click the download icon, run the exe and press
+**Quraşdır**. It shows progress and does everything below. The exe embeds `bootstrap.ps1`; rebuild it with
+`installer\build.ps1` after changing `bootstrap.ps1` (Windows ships the compiler, nothing to install).
+The exe is unsigned: if SmartScreen warns, choose *More info > Run anyway*.
+
+**Without the exe:** open https://github.com/SeidQ/toolhub, click **Code > Download ZIP**, extract it
 anywhere (a temporary folder is fine) and double-click `bootstrap.bat`. It installs portable Git (`%USERPROFILE%\tools\git`) and Python 3.12 (per-user), clones
 the repo to `%USERPROFILE%\Projects\toolhub` (or `C:\toolhub` if your profile path has spaces) and runs
 `setup.bat`. Node.js is downloaded portably by `setup.bat` when needed. GitHub sign-in opens in the
