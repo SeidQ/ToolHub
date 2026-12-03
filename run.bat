@@ -67,6 +67,8 @@ if not exist ".git" set "UPD=0"
       if exist ".update.lock" rmdir ".update.lock" 2>nul
     )
   )
+  rem MCP guard also runs when auto-update is off: servers that are not allowed in ToolHub are disabled.
+  if "%UPD%"=="0" "%PY%" scripts\register_mcp.py <nul >>".update.log" 2>&1
   if /i "!SCRIPT!"=="teams" (
     "%PY%" scripts\setup_teams.py <nul >>".update.log" 2>&1
     rem Portable Node.js (vendor\node, downloaded by setup_teams.py when no system Node 20+) wins when present.

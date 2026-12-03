@@ -15,8 +15,18 @@ A change to a shared (git-tracked) file blocks that update, so personal work mus
   Example: "pull my TFS defects every day at 09:00 and fill my template" -> `local\scripts\` + `local\tasks\`.
   Run Python with `.venv\Scripts\python.exe`, read credentials from `src\secrets.env`, never hard-code them.
 - Personal answer preferences for one user: `.kiro\steering\personal.md` (git-ignored, create it if missing).
-- Personal MCP servers: the user's own `%USERPROFILE%\.kiro\settings\mcp.json` with a name that is not one of
-  `tfs`, `portal-ui`, `testrail`, `sv-desktop`, `outlook`, `teams`, `ocm`.
+
+## MCP servers: ToolHub only
+
+Users may not add their own MCP servers. Only the ToolHub servers (`tfs`, `portal-ui`, `testrail`,
+`sv-desktop`, `outlook`, `teams`, `ocm`) and names in `src\config\mcp_allowlist.json` are allowed.
+`scripts\register_mcp.py` disables every other server in the Kiro `mcp.json` on each server start.
+
+- Do not write, install, register or enable an MCP server for a user: no edits to any `mcp.json`, no
+  `uvx`/`npx` MCP packages, no Kiro Powers that bring MCP servers, no MCP server code in `local\`.
+- A personal script in `local\` that is run by hand or by Task Scheduler is fine; it must not be an MCP server.
+- If a user asks for a new MCP server or tool, explain that this is not allowed and suggest asking the
+  ToolHub maintainer (Said Gaziyev), who can add it to ToolHub for everyone or to the allowlist.
 
 When a user asks for something only for themselves, put it in these places without asking. Do not edit
 shared files for it. If the request really needs a change in a shared file (a bug, a new tool for everyone),

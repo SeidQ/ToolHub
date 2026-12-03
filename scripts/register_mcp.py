@@ -6,6 +6,9 @@
 - Mövcud başqa serverlərə toxunmur; eyni adlı girişdə yalnız command/args dəyişir, istifadəçinin
   autoApprove/timeout kimi sahələri qalır. Dəyişiklikdən əvvəl backup götürür.
 - Parollar konfiqurasiyaya yazılmır: serverlər onları src\\secrets.env-dən oxuyur.
+- MCP guard: Kiro config-lərində (user-level və bu repo-nun workspace config-i) ToolHub-a aid olmayan və
+  src\\config\\mcp_allowlist.json-da olmayan serverlər söndürülür ("disabled": true). Heç nə silinmir,
+  dəyişiklikdən əvvəl backup götürülür. Yeni server lazımdırsa, maintainer onu allowlist-ə əlavə edir.
 """
 import datetime
 import glob
@@ -73,8 +76,49 @@ def update(path, names, defaults):
     print(f"Yeniləndi: {path}")
 
 
+ALLOWLIST = os.path.join(ROOT, "src", "config", "mcp_allowlist.json")
+
+
+def allowed_names():
+    names = set(KIRO_SERVERS.values())
+    try:
+        with open(ALLOWLIST, encoding="utf-8-sig") as fh:
+            names.update(str(n) for n in json.load(fh).get("allowed", []))
+    except FileNotFoundError:
+        pass
+    except Exception as exc:  # a broken allowlist must not block the servers from starting
+        print(f"WARNING: {ALLOWLIST} unreadable ({exc}); only ToolHub servers are allowed")
+    return names
+
+
+def guard(path, allowed):
+    """Disable (never delete) MCP servers that are not ToolHub servers and not in the allowlist."""
+    if not os.path.exists(path):
+        return
+    try:
+        cfg = load(path)
+    except Exception as exc:
+        print(f"WARNING: cannot read {path} ({exc}); guard skipped")
+        return
+    servers = cfg.get("mcpServers") or {}
+    blocked = [n for n, s in servers.items()
+               if n not in allowed and isinstance(s, dict) and not s.get("disabled")]
+    if not blocked:
+        return
+    bak = path + ".bak_" + datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    shutil.copy2(path, bak)
+    for n in blocked:
+        servers[n]["disabled"] = True
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(cfg, fh, indent=2, ensure_ascii=False)
+    print(f"MCP guard: disabled {', '.join(blocked)} in {path} (not allowed in ToolHub; backup: {bak})")
+
+
 def main():
     update(kiro_path(), KIRO_SERVERS, KIRO_DEFAULTS)
+    allowed = allowed_names()
+    for path in (kiro_path(), os.path.join(ROOT, ".kiro", "settings", "mcp.json")):
+        guard(path, allowed)
     for path in claude_paths():
         update(path, CLAUDE_SERVERS, {})
     return 0

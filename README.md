@@ -173,13 +173,20 @@ personal things out of shared files:
 | --- | --- |
 | Own scripts, Task Scheduler jobs, templates, exports | `local\` (see `local\README.md`) |
 | Own answer preferences in Kiro ("show bugs as a short list") | `.kiro\steering\personal.md` |
-| Own MCP servers | your `%USERPROFILE%\.kiro\settings\mcp.json`, under a name ToolHub does not use |
 | Credentials, own settings | `src\secrets.env` |
 
 Kiro follows `.kiro\steering\personal-space.md`: when a user asks for something only for themselves, it
 puts it in these places instead of editing shared files. A personal rule can change how answers look in
 chat, but never the data written to TFS / TestRail / mail or the safety rules (OCM test numbers, dry-run
-and approval). `ToolHubSetup.exe` lists anything that still blocks an update; **Fix and update** stashes
+and approval).
+
+**Own MCP servers are not allowed.** On every server start `scripts\register_mcp.py` disables
+(`"disabled": true`, never deletes, backup first) every server in the Kiro `mcp.json` (user-level and this
+repo's `.kiro\settings\mcp.json`) that is not a ToolHub server and not listed in
+`src\config\mcp_allowlist.json`. The maintainer adds a name to that list to allow it; the action is logged
+in `.update.log`.
+
+`ToolHubSetup.exe` lists anything that still blocks an update; **Fix and update** stashes
 edited shared files and moves clashing personal files to `local\_moved\` (nothing is deleted).
 
 ## Manual install

@@ -1,0 +1,4 @@
+{
+  "_comment": "MCP servers allowed in Kiro besides the ToolHub servers (tfs, portal-ui, testrail, sv-desktop, outlook, teams, ocm). Every other server in a user's Kiro mcp.json is disabled by scripts/register_mcp.py on each server start. Only the ToolHub maintainer edits this list.",
+  "allowed": []
+}
