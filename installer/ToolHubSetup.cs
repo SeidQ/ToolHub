@@ -16,7 +16,7 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("ToolHub")]
 [assembly: AssemblyCompany("Said Gaziyev")]
 [assembly: AssemblyDescription("ToolHub installer and updater")]
-[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: AssemblyVersion("1.5.0.0")]
 
 namespace ToolhubSetup
 {
@@ -145,49 +145,42 @@ namespace ToolhubSetup
             return new Font(bold ? "Segoe UI Semibold" : "Segoe UI", size);
         }
 
-        // ToolHub mark: gradient tile with a hub (center node + 4 linked tools) and a glass highlight
+        // ToolHub mark: "TH" ligature (the T stem is also the H left leg) on a navy tile
         public static void DrawHubMark(Graphics g, Rectangle r)
         {
-            int rad = Math.Max(8, r.Width * 30 / 100);
-            using (GraphicsPath tile = Round(r, rad))
+            // design grid is 96 x 96 (see the logo variants): navy tile + "TH" ligature in the cyan / blue / indigo stack colors
+            float u = r.Width / 96f;
+            Func<float, float, float, float, RectangleF> R = (x, y, w, h) => new RectangleF(r.X + x * u, r.Y + y * u, w * u, h * u);
+            using (GraphicsPath tile = RoundF(new RectangleF(r.X, r.Y, r.Width, r.Height), 26 * u * 2))
             {
-                using (LinearGradientBrush b = new LinearGradientBrush(r, Color.FromArgb(34, 211, 238), Color.FromArgb(99, 102, 241), 45f))
+                using (LinearGradientBrush b = new LinearGradientBrush(r, Color.FromArgb(30, 41, 59), Color.FromArgb(15, 23, 42), 45f))
                     g.FillPath(b, tile);
-                g.SetClip(tile);
-                using (SolidBrush gloss = new SolidBrush(Color.FromArgb(46, 255, 255, 255)))
-                    g.FillEllipse(gloss, r.X - r.Width * 0.3f, r.Y - r.Height * 0.75f, r.Width * 1.6f, r.Height * 1.15f);
-                g.ResetClip();
-                using (Pen edge = new Pen(Color.FromArgb(90, 255, 255, 255), Math.Max(1f, r.Width / 48f)))
+                using (Pen edge = new Pen(Color.FromArgb(46, 255, 255, 255), Math.Max(1f, 1.2f * u)))
                     g.DrawPath(edge, tile);
             }
-            float cx = r.X + r.Width * 0.5f, cy = r.Y + r.Height * 0.5f, u = r.Width / 64f;
-            // satellites on an orbit, rotated so the mark is not a plain cross
-            double[] ang = { -2.35, -0.62, 0.62, 2.25 };
-            float[] rs = { 4.6f, 3.8f, 4.6f, 3.8f };
-            float orbit = 19f * u;
-            using (Pen ring = new Pen(Color.FromArgb(70, 255, 255, 255), 1.2f * u))
-                g.DrawEllipse(ring, cx - orbit, cy - orbit, orbit * 2, orbit * 2);
-            using (Pen spoke = new Pen(Color.FromArgb(215, 255, 255, 255), 2.2f * u))
-            {
-                spoke.StartCap = LineCap.Round; spoke.EndCap = LineCap.Round;
-                for (int i = 0; i < ang.Length; i++)
-                    g.DrawLine(spoke, cx, cy, cx + (float)Math.Cos(ang[i]) * orbit, cy + (float)Math.Sin(ang[i]) * orbit);
-            }
-            using (SolidBrush node = new SolidBrush(Color.White))
-            {
-                for (int i = 0; i < ang.Length; i++)
-                {
-                    float sx = cx + (float)Math.Cos(ang[i]) * orbit, sy = cy + (float)Math.Sin(ang[i]) * orbit, sr = rs[i] * u;
-                    g.FillEllipse(node, sx - sr, sy - sr, sr * 2, sr * 2);
-                }
-                float c = 8.5f * u;
-                g.FillEllipse(node, cx - c, cy - c, c * 2, c * 2);
-            }
-            using (SolidBrush core = new SolidBrush(Color.FromArgb(79, 70, 229)))
-            {
-                float c = 3.6f * u;
-                g.FillEllipse(core, cx - c, cy - c, c * 2, c * 2);
-            }
+            Color cyan = Color.FromArgb(34, 211, 238), blue = Color.FromArgb(96, 165, 250), indigo = Color.FromArgb(129, 140, 248);
+            // H bridge (blue -> indigo), T stem = H left leg (blue), H right leg (indigo), T bar on top (cyan)
+            RectangleF bridge = R(46, 46, 18, 10);
+            using (LinearGradientBrush bb = new LinearGradientBrush(bridge, blue, indigo, 0f))
+                g.FillRectangle(bb, bridge);
+            using (GraphicsPath stem = RoundF(R(36, 24, 12, 50), 12 * u))
+            using (SolidBrush b = new SolidBrush(blue)) g.FillPath(b, stem);
+            using (GraphicsPath leg = RoundF(R(62, 24, 12, 50), 12 * u))
+            using (SolidBrush b = new SolidBrush(indigo)) g.FillPath(b, leg);
+            using (GraphicsPath bar = RoundF(R(18, 24, 60, 12), 12 * u))
+            using (SolidBrush b = new SolidBrush(cyan)) g.FillPath(b, bar);
+        }
+
+        public static GraphicsPath RoundF(RectangleF r, float d)
+        {
+            d = Math.Max(0.5f, Math.Min(d, Math.Min(r.Width, r.Height)));
+            GraphicsPath p = new GraphicsPath();
+            p.AddArc(r.X, r.Y, d, d, 180, 90);
+            p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            p.CloseFigure();
+            return p;
         }
 
         public static string Version()
