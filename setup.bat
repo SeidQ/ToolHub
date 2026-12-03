@@ -40,7 +40,8 @@ echo [4/7] secrets.env ...
 if not exist "src\secrets.env" (
   copy "src\secrets.env.example" "src\secrets.env" >nul
   echo     src\secrets.env created - fill in your credentials.
-  start notepad "src\secrets.env"
+  rem ToolHubSetup.exe (TOOLHUB_NOPAUSE) asks for the credentials in its own window
+  if not defined TOOLHUB_NOPAUSE start notepad "src\secrets.env"
 ) else (
   echo     src\secrets.env already exists - left untouched
 )

@@ -16,18 +16,30 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("ToolHub")]
 [assembly: AssemblyCompany("Said Gaziyev")]
 [assembly: AssemblyDescription("ToolHub installer and updater")]
-[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
 
 namespace ToolhubSetup
 {
     static class Program
     {
         [STAThread]
-        static void Main()
+        static void Main(string[] args)
         {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new MainForm());
+            // --demo: plays every screen with fake data; nothing is run, written or changed
+            bool demo = false;
+            string page = "";
+            foreach (string a in args)
+            {
+                if (string.Equals(a, "--demo", StringComparison.OrdinalIgnoreCase) || string.Equals(a, "/demo", StringComparison.OrdinalIgnoreCase))
+                    demo = true;
+                else if (a.StartsWith("--page=", StringComparison.OrdinalIgnoreCase))
+                    page = a.Substring(7);   // demo only: open a page directly (creds | behind | blocked | uptodate)
+            }
+            MainForm f = new MainForm(demo);
+            if (demo) f.StartPage = page;
+            Application.Run(f);
         }
     }
 
@@ -63,6 +75,8 @@ namespace ToolhubSetup
     // ---------- header with gradient + monogram ----------
     class HeaderPanel : Control
     {
+        public bool Demo;
+
         public HeaderPanel()
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
@@ -96,6 +110,17 @@ namespace ToolhubSetup
                 TextFormatFlags.NoPadding);
             TextRenderer.DrawText(g, "Tools for the QA team", new Font("Segoe UI", 10.5F), new Point(115, 68),
                 Color.FromArgb(203, 213, 225), TextFormatFlags.NoPadding);
+
+            if (Demo)
+            {
+                Rectangle pill = new Rectangle(Width - 104, 20, 80, 28);
+                using (GraphicsPath p = UI.Round(pill, 26))
+                using (SolidBrush b = new SolidBrush(Color.FromArgb(245, 158, 11)))
+                    g.FillPath(b, p);
+                using (Font f = new Font("Segoe UI Semibold", 10F))
+                    TextRenderer.DrawText(g, "DEMO", f, pill, Color.White,
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+            }
         }
     }
 
@@ -348,7 +373,34 @@ namespace ToolhubSetup
         readonly InfoCard card = new InfoCard();
         readonly Label footer = new Label();
         readonly RoundButton btnMain = new RoundButton();
+        readonly RoundButton btnAlt = new RoundButton();
+        readonly LinkLabel lnkCreds = new LinkLabel();
+        readonly Panel credPanel = new Panel();
+        readonly FlowLayoutPanel demoBar = new FlowLayoutPanel();
+        readonly System.Windows.Forms.Timer fakeTimer = new System.Windows.Forms.Timer();
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
+
+        // credentials page: key, group, label, secret, full width
+        static readonly string[][] CredFields = new string[][]
+        {
+            new string[] { "PORTAL_USER", "Portal", "User", "", "" },
+            new string[] { "PORTAL_PASS", "Portal", "Password", "1", "" },
+            new string[] { "TFS_USER", "TFS", "User", "", "" },
+            new string[] { "TFS_PASSWORD", "TFS", "Password", "1", "" },
+            new string[] { "TESTRAIL_USER", "TestRail", "E-mail", "", "" },
+            new string[] { "TESTRAIL_API_KEY", "TestRail", "API key (My Settings > API Keys)", "1", "" },
+            new string[] { "OCM_USERNAME", "OCM", "User", "", "" },
+            new string[] { "OCM_PASSWORD", "OCM", "Password", "1", "" },
+            new string[] { "OCM_TEST_NUMBERS", "OCM", "Test numbers you may search (comma separated)", "", "1" },
+        };
+        readonly Dictionary<string, InputBox> credBoxes = new Dictionary<string, InputBox>();
+
+        readonly bool demo;
+        public string StartPage = "";
+        int off;                          // extra top offset for the demo bar
+        string afterCreds = "install";    // what the credentials page returns to: install | status
+        Queue<KeyValuePair<int, string>> fakeLines;
+        Action<int> fakeDone;
         readonly string logFile = Path.Combine(Path.GetTempPath(), "toolhub-setup.log");
 
         readonly Dictionary<string, string> kv = new Dictionary<string, string>();
@@ -373,9 +425,11 @@ namespace ToolhubSetup
         int stage = -1;
         float target;
 
-        public MainForm()
+        public MainForm(bool demoMode)
         {
-            Text = "ToolHub Setup";
+            demo = demoMode;
+            off = demo ? 34 : 0;
+            Text = demo ? "ToolHub Setup (demo)" : "ToolHub Setup";
             ClientSize = new Size(640, 534);
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
@@ -385,13 +439,14 @@ namespace ToolhubSetup
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
             header.SetBounds(0, 0, 640, 120);
+            header.Demo = demo;
 
             lblDir.Text = "Install folder";
             lblDir.Font = new Font("Segoe UI Semibold", 9.5F);
             lblDir.ForeColor = UI.Muted;
-            lblDir.SetBounds(30, 138, 300, 20);
+            lblDir.SetBounds(30, 138 + off, 300, 20);
 
-            inputDir.SetBounds(30, 162, 450, 38);
+            inputDir.SetBounds(30, 162 + off, 450, 38);
             inputDir.Box.Text = DefaultDir();
             inputDir.Box.Leave += delegate { if (!running) CheckStatus(false); };
             inputDir.Box.KeyDown += delegate (object s, KeyEventArgs e)
@@ -403,11 +458,11 @@ namespace ToolhubSetup
             btnBrowse.Fill = UI.Line;
             btnBrowse.Hover = Color.FromArgb(203, 213, 225);
             btnBrowse.TextColor = UI.Ink;
-            btnBrowse.SetBounds(490, 162, 120, 38);
+            btnBrowse.SetBounds(490, 162 + off, 120, 38);
             btnBrowse.Click += OnBrowse;
 
             SetSteps(InstallSteps);
-            steps.SetBounds(30, 218, 580, InstallSteps.Length * 34);
+            steps.SetBounds(30, 218 + off, 580, InstallSteps.Length * 34);
 
             lblStatus.ForeColor = UI.Muted;
             lblStatus.AutoEllipsis = true;
@@ -446,14 +501,311 @@ namespace ToolhubSetup
             btnMain.Text = "Install";
             btnMain.Click += OnMainClick;
 
-            Controls.AddRange(new Control[] { header, lblDir, inputDir, btnBrowse, steps, bar, lblStatus, lnkLog, lnkRepair, txtLog, card, footer, btnMain });
+            btnAlt.Fill = UI.Line;
+            btnAlt.Hover = Color.FromArgb(203, 213, 225);
+            btnAlt.TextColor = UI.Ink;
+            btnAlt.Visible = false;
+            btnAlt.Click += delegate { FinishCreds(false); };
+
+            lnkCreds.Text = "Edit credentials";
+            lnkCreds.LinkColor = UI.Accent;
+            lnkCreds.ActiveLinkColor = UI.AccentDark;
+            lnkCreds.LinkBehavior = LinkBehavior.HoverUnderline;
+            lnkCreds.AutoSize = false;
+            lnkCreds.Visible = false;
+            lnkCreds.LinkClicked += delegate { if (!running) ShowCredentials("status"); };
+
+            BuildCredPanel();
+            BuildDemoBar();
+
+            Controls.AddRange(new Control[] { header, demoBar, lblDir, inputDir, btnBrowse, steps, bar, lblStatus, lnkLog, lnkRepair, lnkCreds, txtLog, card, credPanel, footer, btnAlt, btnMain });
             ApplyLayout();
 
             timer.Interval = 30;
             timer.Tick += OnTick;
             timer.Start();
+            fakeTimer.Tick += OnFakeTick;
             FormClosing += OnFormClosing;
-            Shown += delegate { CheckStatus(true); };
+            Shown += delegate
+            {
+                if (!demo) { CheckStatus(true); return; }
+                if (StartPage == "creds") { ShowInstallView(); ShowCredentials("install"); }
+                else DemoScenario(StartPage.Length > 0 ? StartPage : "fresh");
+            };
+        }
+
+        // ---- demo ----
+        void BuildDemoBar()
+        {
+            demoBar.Visible = demo;
+            demoBar.SetBounds(30, 128, 590, 26);
+            demoBar.WrapContents = false;
+            demoBar.BackColor = UI.Bg;
+            Label l = new Label();
+            l.Text = "Demo: nothing is run or saved. Scenario:";
+            l.AutoSize = true;
+            l.ForeColor = Color.FromArgb(180, 83, 9);
+            l.Margin = new Padding(0, 4, 6, 0);
+            demoBar.Controls.Add(l);
+            string[][] sc = new string[][]
+            {
+                new string[] { "fresh", "Fresh install" }, new string[] { "behind", "New version" },
+                new string[] { "blocked", "Update blocked" }, new string[] { "uptodate", "Latest" }
+            };
+            foreach (string[] s in sc)
+            {
+                LinkLabel k = new LinkLabel();
+                k.Text = s[1];
+                k.Tag = s[0];
+                k.AutoSize = true;
+                k.LinkColor = UI.Accent;
+                k.ActiveLinkColor = UI.AccentDark;
+                k.LinkBehavior = LinkBehavior.HoverUnderline;
+                k.Margin = new Padding(4, 4, 4, 0);
+                k.LinkClicked += delegate (object o, LinkLabelLinkClickedEventArgs ev)
+                {
+                    if (!running) DemoScenario((string)((LinkLabel)o).Tag);
+                };
+                demoBar.Controls.Add(k);
+            }
+        }
+
+        void DemoScenario(string name)
+        {
+            logVisible = false;
+            kv.Clear(); reasons.Clear(); files.Clear(); ufiles.Clear(); moved.Clear();
+            if (name == "fresh") { ShowInstallView(); return; }
+            curAction = "Status";
+            view = "status";
+            kv["BRANCH"] = name == "blocked" ? "feature" : "main";
+            kv["LOCAL"] = name == "uptodate" ? "77d1a09" : "564acee";
+            kv["REMOTE"] = "77d1a09";
+            kv["BEHIND"] = name == "uptodate" ? "0" : "4";
+            kv["DATE"] = DateTime.Now.ToString("dd.MM.yyyy HH:mm");
+            kv["SUBJECT"] = "MCP guard: only ToolHub servers stay enabled in Kiro";
+            if (name == "blocked")
+            {
+                reasons.Add("dirty"); files.Add("src/config/contacts.json");
+                reasons.Add("untracked"); ufiles.Add("scripts/my_daily_report.py");
+                reasons.Add("branch");
+            }
+            kv["STATE"] = name;
+            OnStatusDone(0);
+        }
+
+        static void Q(Queue<KeyValuePair<int, string>> q, int ms, string line) { q.Enqueue(new KeyValuePair<int, string>(ms, line)); }
+
+        void FakeRun(string action, string dir, Action<int> onDone)
+        {
+            Queue<KeyValuePair<int, string>> q = new Queue<KeyValuePair<int, string>>();
+            if (action == "Install")
+            {
+                Q(q, 500, "== Checking prerequisites");
+                Q(q, 500, "Git:    missing");
+                Q(q, 300, "Python: missing (need 3.11 or newer)");
+                Q(q, 600, "== Installing portable Git (current user, no admin)");
+                Q(q, 1200, "Downloading https://github.com/git-for-windows/git/releases/... (demo)");
+                Q(q, 900, "Git installed: " + Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + "\\tools\\git");
+                Q(q, 500, "== Installing Python 3.12.10 (current user, no admin)");
+                Q(q, 2000, "Downloading https://www.python.org/ftp/python/3.12.10/... (demo)");
+                Q(q, 900, "Python installed (demo)");
+                Q(q, 500, "== Cloning https://github.com/SeidQ/ToolHub.git -> " + dir + " (GitHub sign-in may open in the browser)");
+                Q(q, 1800, "Cloning into '" + dir + "'... done (demo)");
+            }
+            else
+            {
+                Q(q, 500, "== Fetching changes");
+                if (action == "Fix")
+                {
+                    Q(q, 700, "Local changes -> git stash");
+                    Q(q, 10, "@@STASHED=1");
+                    Q(q, 500, "Moved personal file scripts/my_daily_report.py -> " + dir + "\\local\\_moved\\...");
+                    Q(q, 10, "@@MOVED=scripts/my_daily_report.py");
+                    Q(q, 10, "@@MOVEDTO=" + dir + "\\local\\_moved\\" + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+                    Q(q, 500, "Switching to main");
+                }
+                Q(q, 600, "== Updating");
+                Q(q, 1200, "Updating 564acee..77d1a09  Fast-forward (demo)");
+                Q(q, 10, "@@NEW=77d1a09");
+            }
+            Q(q, 500, "== Running setup.bat in " + dir);
+            string[] st = new string[]
+            {
+                "[1/7] Creating .venv ...", "[2/7] Installing packages - this can take a few minutes ...",
+                "[3/7] Installing Playwright Chromium ...", "[4/7] secrets.env ...",
+                "[5/7] Installing the teams MCP server ...", "[6/7] OCM server: agent + Java policy grant ...",
+                "[7/7] Registering servers in Kiro config (~/.kiro/settings/mcp.json) ..."
+            };
+            foreach (string s in st) Q(q, action == "Install" ? 1100 : 500, s);
+            Q(q, 600, "DONE. (demo - nothing was installed)");
+            fakeLines = q;
+            fakeDone = onDone;
+            running = true;
+            SetBusy(true);
+            fakeTimer.Interval = 300;
+            fakeTimer.Start();
+        }
+
+        void OnFakeTick(object sender, EventArgs e)
+        {
+            fakeTimer.Stop();
+            if (fakeLines == null || fakeLines.Count == 0)
+            {
+                Action<int> d = fakeDone;
+                fakeLines = null; fakeDone = null;
+                if (d != null) d(0);
+                return;
+            }
+            KeyValuePair<int, string> it = fakeLines.Dequeue();
+            HandleLine(it.Value);
+            fakeTimer.Interval = Math.Max(10, it.Key);
+            fakeTimer.Start();
+        }
+
+        // ---- credentials page (src\secrets.env) ----
+        void BuildCredPanel()
+        {
+            credPanel.Visible = false;
+            credPanel.BackColor = UI.Bg;
+            Label intro = new Label();
+            intro.Text = "Saved only on this PC in src\\secrets.env (never in git). You can change them later from this window.";
+            intro.ForeColor = UI.Muted;
+            intro.SetBounds(0, 0, 580, 36);
+            credPanel.Controls.Add(intro);
+            int y = 40;
+            string group = null;
+            int col = 0;
+            foreach (string[] f in CredFields)
+            {
+                bool full = f[4] == "1";
+                if (f[1] != group)
+                {
+                    if (group != null) y += 66;
+                    group = f[1];
+                    col = 0;
+                    Label g = new Label();
+                    g.Text = group;
+                    g.Font = new Font("Segoe UI Semibold", 10.5F);
+                    g.ForeColor = UI.Ink;
+                    g.SetBounds(0, y, 300, 22);
+                    credPanel.Controls.Add(g);
+                    y += 24;
+                }
+                else if (full || col == 2) { y += 62; col = 0; }
+                int x = col == 0 ? 0 : 296;
+                int w = full ? 580 : 284;
+                Label l = new Label();
+                l.Text = f[2];
+                l.ForeColor = UI.Muted;
+                l.SetBounds(x, y, w, 18);
+                InputBox b = new InputBox();
+                b.SetBounds(x, y + 20, w, 36);
+                b.Box.UseSystemPasswordChar = f[3] == "1";
+                credPanel.Controls.Add(l);
+                credPanel.Controls.Add(b);
+                credBoxes[f[0]] = b;
+                col = full ? 2 : col + 1;
+            }
+            credPanel.Height = y + 62;
+        }
+
+        string SecretsPath() { return Path.Combine(CurDir(), "src\\secrets.env"); }
+
+        static bool IsPlaceholder(string v)
+        {
+            return v.Length == 0 || (v.StartsWith("<") && v.EndsWith(">")) ||
+                   string.Equals(v, "name.surname@azercell.com", StringComparison.OrdinalIgnoreCase);
+        }
+
+        void ShowCredentials(string after)
+        {
+            afterCreds = after;
+            foreach (InputBox b in credBoxes.Values) b.Box.Text = "";
+            if (!demo)
+            {
+                try
+                {
+                    string p = SecretsPath();
+                    if (File.Exists(p))
+                        foreach (string raw in File.ReadAllLines(p))
+                        {
+                            string line = raw.Trim();
+                            int eq = line.IndexOf('=');
+                            if (line.StartsWith("#") || eq <= 0) continue;
+                            string k = line.Substring(0, eq).Trim(), v = line.Substring(eq + 1).Trim();
+                            InputBox b;
+                            if (credBoxes.TryGetValue(k, out b) && !IsPlaceholder(v)) b.Box.Text = v;
+                        }
+                }
+                catch { }
+            }
+            view = "creds";
+            mainAction = "savecreds";
+            btnMain.Text = "Save";
+            btnMain.Enabled = true;
+            btnAlt.Text = "Skip for now";
+            ApplyLayout();
+        }
+
+        void SaveCreds()
+        {
+            string nums = credBoxes["OCM_TEST_NUMBERS"].Box.Text.Trim();
+            foreach (char c in nums)
+                if (!(char.IsDigit(c) || c == ',' || c == ' ' || c == '+'))
+                {
+                    MessageBox.Show(this, "Test numbers: use digits separated by commas.", "ToolHub", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+            if (demo) { FinishCreds(true); return; }
+            try
+            {
+                string p = SecretsPath();
+                string ex = Path.Combine(CurDir(), "src\\secrets.env.example");
+                List<string> lines = new List<string>();
+                if (File.Exists(p)) lines.AddRange(File.ReadAllLines(p));
+                else if (File.Exists(ex)) lines.AddRange(File.ReadAllLines(ex));
+                HashSet<string> done = new HashSet<string>();
+                for (int i = 0; i < lines.Count; i++)
+                {
+                    string line = lines[i].Trim();
+                    int eq = line.IndexOf('=');
+                    if (line.StartsWith("#") || eq <= 0) continue;
+                    string k = line.Substring(0, eq).Trim();
+                    InputBox b;
+                    if (credBoxes.TryGetValue(k, out b))
+                    {
+                        lines[i] = k + "=" + b.Box.Text.Replace("\r", "").Replace("\n", "").Trim();
+                        done.Add(k);
+                    }
+                }
+                foreach (string[] f in CredFields)
+                    if (!done.Contains(f[0]))
+                        lines.Add(f[0] + "=" + credBoxes[f[0]].Box.Text.Replace("\r", "").Replace("\n", "").Trim());
+                Directory.CreateDirectory(Path.GetDirectoryName(p));
+                File.WriteAllLines(p, lines.ToArray(), new UTF8Encoding(false));
+            }
+            catch (Exception exn)
+            {
+                MessageBox.Show(this, "Could not save src\\secrets.env: " + exn.Message, "ToolHub", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+            FinishCreds(true);
+        }
+
+        void FinishCreds(bool saved)
+        {
+            if (afterCreds == "status" && !demo) { CheckStatus(true); return; }
+            view = "done";
+            string first = saved
+                ? (demo ? "1.  Credentials: demo, nothing was saved.\n" : "1.  Credentials are saved in src\\secrets.env.\n")
+                : "1.  Fill in your credentials later: run this setup again and click \"Edit credentials\".\n";
+            card.Set("ok", demo ? "Done! (demo)" : "Done! ToolHub is installed.",
+                first +
+                "2.  In Kiro, open the ToolHub folder (File > Open Folder).\n" +
+                "3.  Restart Kiro (or reconnect the MCP servers).");
+            mainAction = "open";
+            btnMain.Text = "Open folder";
+            ApplyLayout();
         }
 
         // ---- helpers ----
@@ -484,15 +836,29 @@ namespace ToolhubSetup
         {
             int bottom;
             bool status = view == "status";
-            steps.Visible = !status;
+            bool creds = view == "creds";
+            lblDir.Visible = !creds; inputDir.Visible = !creds; btnBrowse.Visible = !creds;
+            credPanel.Visible = creds;
+            btnAlt.Visible = creds;
+            steps.Visible = !status && !creds;
             lnkRepair.Visible = status && showRepair;
-            if (status)
+            lnkCreds.Visible = status && showRepair;
+            if (creds)
+            {
+                bar.Visible = false; lblStatus.Visible = false; lnkLog.Visible = false; txtLog.Visible = false;
+                card.Visible = false;
+                credPanel.SetBounds(30, 136 + off, 580, credPanel.Height);
+                bottom = credPanel.Bottom + 12;
+                btnAlt.SetBounds(240, bottom, 180, 46);
+            }
+            else if (status)
             {
                 bar.Visible = false; lblStatus.Visible = false; lnkLog.Visible = false; txtLog.Visible = false;
                 card.Visible = true;
-                card.SetBounds(30, 218, 580, 196);
-                lnkRepair.SetBounds(30, 424, 300, 20);
-                bottom = 474;
+                card.SetBounds(30, 218 + off, 580, 196);
+                lnkRepair.SetBounds(30, 424 + off, 180, 20);
+                lnkCreds.SetBounds(220, 424 + off, 180, 20);
+                bottom = 474 + off;
             }
             else if (view == "done")
             {
@@ -524,7 +890,7 @@ namespace ToolhubSetup
                 }
             }
             btnMain.SetBounds(430, bottom, 180, 46);
-            footer.SetBounds(30, bottom + 14, 380, 20);
+            footer.SetBounds(30, bottom + 14, creds ? 200 : 380, 20);
             ClientSize = new Size(640, bottom + 46 + 24);
         }
 
@@ -561,6 +927,7 @@ namespace ToolhubSetup
         void ShowInstallView()
         {
             view = "install";
+            txtLog.Clear();
             curAction = "Install";
             showRepair = false;
             SetSteps(InstallSteps);
@@ -578,7 +945,7 @@ namespace ToolhubSetup
         // ---- status check (is an existing checkout up to date?) ----
         void CheckStatus(bool force)
         {
-            if (running) return;
+            if (running || demo) return;   // demo: scenarios are chosen in the demo bar
             string dir = CurDir();
             if (!force && string.Equals(dir, lastCheckedDir, StringComparison.OrdinalIgnoreCase)) return;
             lastCheckedDir = dir;
@@ -601,6 +968,7 @@ namespace ToolhubSetup
 
         string InstallerNote(string dir)
         {
+            if (demo) return "";
             try
             {
                 string repoExe = Path.Combine(dir, "ToolHubSetup.exe");
@@ -756,8 +1124,12 @@ namespace ToolhubSetup
                 case "retry": StartRun(curAction); break;
                 case "recheck": CheckStatus(true); break;
                 case "close": Close(); break;
+                case "savecreds": SaveCreds(); break;
                 case "open":
-                    try { Process.Start("explorer.exe", "\"" + CurDir() + "\""); } catch { }
+                    if (demo)
+                        MessageBox.Show(this, "Demo: this would open " + CurDir() + " in Explorer.", "ToolHub (demo)", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    else
+                        try { Process.Start("explorer.exe", "\"" + CurDir() + "\""); } catch { }
                     break;
             }
         }
@@ -793,6 +1165,7 @@ namespace ToolhubSetup
 
         void RunPs(string action, string dir, Action<int> onDone)
         {
+            if (demo) { FakeRun(action, dir, onDone); return; }
             string ps1 = Path.Combine(Path.GetTempPath(), "toolhub-bootstrap.ps1");
             try
             {
@@ -853,30 +1226,29 @@ namespace ToolhubSetup
             if (e.Data == null) return;
             string line = e.Data;
             try { File.AppendAllText(logFile, line + Environment.NewLine); } catch { }
-            try
+            try { BeginInvoke(new Action(delegate { HandleLine(line); })); } catch { }
+        }
+
+        // runs on the UI thread (real output and demo lines)
+        void HandleLine(string line)
+        {
+            if (line.StartsWith("@@"))
             {
-                BeginInvoke(new Action(delegate
+                int eq = line.IndexOf('=');
+                if (eq > 2)
                 {
-                    if (line.StartsWith("@@"))
-                    {
-                        int eq = line.IndexOf('=');
-                        if (eq > 2)
-                        {
-                            string k = line.Substring(2, eq - 2), v = line.Substring(eq + 1);
-                            if (k == "REASON") reasons.Add(v);
-                            else if (k == "FILE") files.Add(v);
-                            else if (k == "UFILE") ufiles.Add(v);
-                            else if (k == "MOVED") moved.Add(v);
-                            else kv[k] = v;
-                        }
-                        return;
-                    }
-                    if (curAction == "Status") return;
-                    txtLog.AppendText(line + Environment.NewLine);
-                    Track(line);
-                }));
+                    string k = line.Substring(2, eq - 2), v = line.Substring(eq + 1);
+                    if (k == "REASON") reasons.Add(v);
+                    else if (k == "FILE") files.Add(v);
+                    else if (k == "UFILE") ufiles.Add(v);
+                    else if (k == "MOVED") moved.Add(v);
+                    else kv[k] = v;
+                }
+                return;
             }
-            catch { }
+            if (curAction == "Status") return;
+            txtLog.AppendText(line + Environment.NewLine);
+            Track(line);
         }
 
         void Done(int code)
@@ -893,10 +1265,8 @@ namespace ToolhubSetup
                 view = "done";
                 if (install)
                 {
-                    card.Set("ok", "Done! ToolHub is installed.",
-                        "1.  Fill in src\\secrets.env with your credentials (opened in Notepad).\n" +
-                        "2.  In Kiro, open the ToolHub folder (File > Open Folder).\n" +
-                        "3.  Restart Kiro.");
+                    ShowCredentials("install");   // next page: fill in src\secrets.env
+                    return;
                 }
                 else
                 {
@@ -940,6 +1310,7 @@ namespace ToolhubSetup
 
         void OnFormClosing(object sender, FormClosingEventArgs e)
         {
+            if (demo) { fakeTimer.Stop(); return; }
             if (!running) return;
             if (curAction == "Status")
             {
