@@ -1,6 +1,9 @@
 @echo off
 setlocal
 cd /d "%~dp0"
+rem Python output in UTF-8 regardless of the Windows code page (e.g. cp1251 cannot print Azerbaijani letters)
+set "PYTHONUTF8=1"
+set "PYTHONIOENCODING=utf-8"
 echo.
 echo === toolhub: first-time setup ===
 echo.

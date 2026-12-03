@@ -17,6 +17,13 @@ import os
 import shutil
 import sys
 
+# Never crash on a console/pipe whose code page cannot show a letter (e.g. cp1251 and "ı"): replace it instead.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(errors="replace")
+    except Exception:
+        pass
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RUN = os.path.join(ROOT, "run.bat")
 

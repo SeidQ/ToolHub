@@ -266,6 +266,7 @@ function Invoke-RepoUpdate([bool]$Fix) {
     if (-not (Invoke-GitNet @('pull', '--ff-only'))) { throw "git pull failed:`n$script:GitOut" }
     Kv 'NEW' (First (G rev-parse --short HEAD))
     Step 'Running setup.bat'
+    $env:PYTHONUTF8 = '1'; $env:PYTHONIOENCODING = 'utf-8'
     Push-Location $script:RepoDir
     try { & cmd.exe /c 'setup.bat' } finally { Pop-Location }
     if ($LASTEXITCODE -ne 0) { throw "setup.bat failed (exit $LASTEXITCODE)" }
@@ -332,6 +333,7 @@ if (-not $repo) {
 if ($repo -match '\s') { Write-Warning "Repo path contains spaces: $repo (OCM agent may not work). Prefer a path without spaces." }
 
 Step "Running setup.bat in $repo"
+$env:PYTHONUTF8 = '1'; $env:PYTHONIOENCODING = 'utf-8'   # also for an old setup.bat that does not set them
 Push-Location $repo
 try { & cmd.exe /c 'setup.bat' } finally { Pop-Location }
 if ($LASTEXITCODE -ne 0) { throw "setup.bat failed (exit $LASTEXITCODE)" }
