@@ -158,17 +158,17 @@ namespace ToolhubSetup
                 using (Pen edge = new Pen(Color.FromArgb(46, 255, 255, 255), Math.Max(1f, 1.2f * u)))
                     g.DrawPath(edge, tile);
             }
-            Color cyan = Color.FromArgb(34, 211, 238), blue = Color.FromArgb(96, 165, 250), indigo = Color.FromArgb(129, 140, 248);
-            // H bridge (blue -> indigo), T stem = H left leg (blue), H right leg (indigo), T bar on top (cyan)
-            RectangleF bridge = R(46, 46, 18, 10);
-            using (LinearGradientBrush bb = new LinearGradientBrush(bridge, blue, indigo, 0f))
-                g.FillRectangle(bb, bridge);
-            using (GraphicsPath stem = RoundF(R(36, 24, 12, 50), 12 * u))
-            using (SolidBrush b = new SolidBrush(blue)) g.FillPath(b, stem);
-            using (GraphicsPath leg = RoundF(R(62, 24, 12, 50), 12 * u))
-            using (SolidBrush b = new SolidBrush(indigo)) g.FillPath(b, leg);
-            using (GraphicsPath bar = RoundF(R(18, 24, 60, 12), 12 * u))
-            using (SolidBrush b = new SolidBrush(cyan)) g.FillPath(b, bar);
+            // white letters (T stem = H left leg, H bridge, H right leg) + one cyan -> indigo accent bar on top
+            using (SolidBrush white = new SolidBrush(Color.White))
+            {
+                g.FillRectangle(white, R(46, 46, 18, 10));
+                using (GraphicsPath stem = RoundF(R(36, 24, 12, 50), 12 * u)) g.FillPath(white, stem);
+                using (GraphicsPath leg = RoundF(R(62, 24, 12, 50), 12 * u)) g.FillPath(white, leg);
+            }
+            RectangleF barR = R(18, 24, 60, 12);
+            using (GraphicsPath bar = RoundF(barR, 12 * u))
+            using (LinearGradientBrush b = new LinearGradientBrush(barR, Color.FromArgb(34, 211, 238), Color.FromArgb(129, 140, 248), 0f))
+                g.FillPath(b, bar);
         }
 
         public static GraphicsPath RoundF(RectangleF r, float d)
