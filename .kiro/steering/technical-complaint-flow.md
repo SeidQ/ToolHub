@@ -15,7 +15,7 @@ Xam addımlar: `artifacts/recipes/TT_TECH_FIN_E2E_ADMIN.json` (`recipe_show`). A
 - İstifadə olunmuş abonentlər (açıq ticket var, "same data" xətası verə bilər): 2379, 2610, 2902, 2930. Boş qalanlar: 2954, 2962 və s.
 
 ## 1. Ticket yaratmaq (profil CRM)
-- `search_customer(customer_id=...)` → Available processes → `click_text('Texniki Şikayət', exact=True, frame=1, nth=<SONUNCU>)`. Requests list-də də "Texniki Şikayət" sətirləri var, ona görə Available processes-dəki link **sonuncu** uyğunluqdur (nth hər yeni ticket ilə artır). `nth=0` köhnə request-i açır.
+- `search_customer(customer_id=...)` (boş qaytarırsa bax 4c) → Available processes → `click_text('Texniki Şikayət', exact=True, frame=1, nth=<SONUNCU>)`. Requests list-də də "Texniki Şikayət" sətirləri var, ona görə Available processes-dəki link **sonuncu** uyğunluqdur (nth hər yeni ticket ilə artır). `nth=0` köhnə request-i açır.
 - Request səhifəsindən müştəriyə qayıtmaq: menyuda "Customer home page" yoxdur → yuxarıdakı müştəri adına `click_text('MƏMMƏDLİ DÜRDANƏ', frame=1)`. Səhifə aşağı sürüşübsə əvvəl `press_key Home frame=1`.
 - Step 2: Subscriber lookup = `click Submit frame=1 nth=2` → siyahıdan abonent `click_text`. Ticket Type = `select_option(label='Ticket Type', frame=1)`. `Next`.
 - Step 3: Category of service lookup `Submit nth=3` → `GPON`; Subcategory lookup `Submit nth=6` → `Internet yoxdur` / `Sürət zəifliyi`. Ticket source `select_option`. Details `fill_by_row`. `Finish the scenario and start the service process`.
@@ -49,7 +49,20 @@ Xam addımlar: `artifacts/recipes/TT_TECH_FIN_E2E_ADMIN.json` (`recipe_show`). A
 - Task-lar (Administrator): 01 Verify Ticket (Category/Subcategory/Character lookup-ları = `Edit nth=1/2/3`) → 05 Assign Division (Executor lookup) → 06 Work Order (Failure Status: Cancel / Fix required / Issue resolved) → 02b Approve Changing → Close Event (event state = fixed, Repair Time).
 - Bu task-larda `sv_toolbar('Finalize', confirm=True)` formadakı Finalize-ı basır və işləyir.
 
+## 4c. Retest qısa yolları (03-04.12.2026, PREPROD build 20.0.9803.28161, STG 20.0.9831.35407)
+- **Müştərini tapmaq:** `search_customer(customer_id=...)` və ad ilə axtarış (`%Dürdanə%`) boş qaytara bilir. İşləyən yol: Find Subscriber → `Subscriber number` = istənilən abonent (məs. `0050010002379`) → Search → sahibin adına klik (`MƏMMƏDLİ DÜRDANƏ`) → `Customer home page`. Ad axtarışı böyük hərflə işləyir (`%MƏMMƏDLİ%`).
+- **"Texniki Şikayət" linki:** Available processes-dəki link həmişə **sonuncu** uyğunluqdur; sayı Requests list-in cari səhifəsindəki "Texniki Şikayət" sətirlərindən asılıdır. Səhv sorğu açılırsa alət cavabındakı `(x/N)`-ə bax və `nth=N-1` ilə təkrarla.
+- **Sorğu nömrəsi:** step 3-də `Go to the list of scenario steps` → step 2-nin Action result-u (`TR000xxxxx;TR000xxxxx Item`) → `execute` ilə step 3-ə qayıt.
+- **Previous ticket lookup:** step 3-də `click Submit nth=9 frame=1`. Siyahı uzundursa `inspect(mode='text', frame=1)` ilə oxu.
+- **Finish işləmirsə:** düymə reaksiya vermirsə `inspect(mode='text')`-də "There is already a request with the same data" axtar → alt kateqoriyanı dəyiş (`Submit nth=6` → `Sürət zəifliyi`).
+- **Test ssenarisini bitirmək:** qeydiyyat lazım deyilsə soldakı `Break active process` (sorğu Cancelled olur, data qalmır).
+- **SunVizion Administrator + CRM:** `open_sunvizion(profile='Administrator')` CRM sessiyasını bağlayır ("Logout from service"). CRM-ə qayıtmaq üçün `close_portal` → `open_portal(env, profile='CRM standard')`.
+- **Requests list səhifələmə:** səhifə nömrəsinə klik bəzən sessiyanı bağlayır; `...` keçidi və sonra konkret səhifə nömrəsi (`click_text('6', exact=True)`) işləyib. Page size dropdown-u `select_option` ilə tapılmır.
+- **SunVizion proses Cancel:** Processes → Name = "Trouble Ticketing - customer ticket (<tarix>)" → sağ klik → Cancel. Workflow dayanır, CRM sorğusu isə Processed qalır (#330405).
+- **STG:** test müştərisi eyni Customer ID ilə var (status Closed, ssenari açılır), abonentlər fərqlidir (0050010001790 və s.).
+
 ## 5. Bilinən problemlər
+- Login səhifəsində "Error occurred during system startup" və deaktiv sahələr (#334243, 03.12): server yenidən başlayır; bir neçə dəqiqə gözlə, `close_portal` + `open_portal`.
 - Portal "updated, reload" dialoqu: OK → sessiya bitir → `close_portal` → `open_portal(env='PREPROD', profile='CRM')`.
 - `ERR_NAME_NOT_RESOLVED` = VPN qopub.
 - CRM boş ağ səhifə: `close_portal` + `open_portal`.

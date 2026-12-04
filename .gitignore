@@ -59,4 +59,5 @@ ocm/agent/ocm-agent.new.jar
 # Defect monitor: only on the owner's machine
 scripts/install_monitor_task.bat
 scripts/run_monitor*.bat
+scripts/send_reminders_now.bat
 src/defect_monitor.py

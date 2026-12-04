@@ -23,10 +23,7 @@ reaches everyone automatically (see *Automatic updates*).
 
 ## Supporting tooling
 
-- `src\defect_monitor.py` — scheduled defect validation that compares new defects against the bug
-  template and notifies authors over Outlook mail / Teams. Driven by the scripts in `scripts\`.
-- `src\defect_checks.py` — validation rules used by the TFS server and the monitor (reads
-  `src\config\*.json`).
+- `src\defect_checks.py` — validation rules used by the TFS server (reads `src\config\*.json`).
 - `src\migrate_secrets.py` — moves secret values out of the Claude config into `src\secrets.env`.
 - `src\setup_sv_desktop.py` — installs desktop requirements and registers the `sv-desktop` entry in
   the Claude config.
@@ -47,7 +44,6 @@ toolhub\
 │   ├── tfs_mcp_server.py
 │   ├── portal_mcp_server.py
 │   ├── desktop_mcp_server.py
-│   ├── defect_monitor.py
 │   ├── defect_checks.py
 │   ├── migrate_secrets.py
 │   ├── setup_sv_desktop.py
@@ -219,13 +215,12 @@ python src\portal_mcp_server.py
 python src\desktop_mcp_server.py
 ```
 
-The defect monitor runs through the scripts in `scripts\`:
+Tooling helpers: `scripts\migrate_secrets.bat`, `scripts\setup_sv_desktop.bat`.
 
-- `scripts\run_monitor_dryrun.bat` — dry run: writes `src\defect_monitor_preview.html`, sends nothing.
-- `scripts\run_monitor_test_mail.bat` — sends all mail only to the `MONITOR_ME` address.
-- `scripts\run_monitor.bat` — the normal run invoked by Task Scheduler.
-- `scripts\install_monitor_task.bat` — registers the weekday 16:30 scheduled task.
-- `scripts\migrate_secrets.bat`, `scripts\setup_sv_desktop.bat` — tooling helpers.
+The defect monitor (automatic defect checks and reminder mails) runs only on the maintainer's PC. Its files
+(`src\defect_monitor.py`, `scripts\run_monitor*.bat`, `scripts\install_monitor_task.bat`,
+`scripts\send_reminders_now.bat`) and its `MONITOR_ME` setting are kept out of git, so team members never
+send defect mails.
 
 ## Configuration
 
